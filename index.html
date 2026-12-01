@@ -652,6 +652,16 @@ z-index: 20;
       <div class="eyebrow">Nuevo examen</div><h3 class="title" style="font-size:29px;margin:8px 0">Iniciar nuevo simulador</h3>
       <p class="subtle">La cantidad de preguntas se toma de tu configuración diaria. Podrás avanzar, regresar y cambiar tus respuestas antes de finalizar.</p>
       <div class="history-reference" id="simulatorGoalLabel">Tu meta diaria se cargará desde tu perfil.</div>
+      <div class="sim-topic-picker" style="margin:18px 0">
+        <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap">
+          <strong>Temas del simulador</strong>
+          <span class="mini" id="simulatorTopicCount">0 de 6 seleccionados</span>
+        </div>
+        <p class="mini" style="margin:6px 0 12px">Selecciona hasta 6 temas. El simulador incluirá preguntas verificadas únicamente de los temas elegidos.</p>
+        <div id="simulatorTopicPicker" class="grid" style="gap:8px;max-height:320px;overflow:auto">
+          <div class="empty">Cargando temas disponibles…</div>
+        </div>
+      </div>
       <button class="btn" id="startSimulatorBtn" type="button">Iniciar simulador →</button>
       <p class="mini" style="margin-top:12px">Las respuestas y explicaciones se mostrarán al finalizar el simulador.</p>
     </div>
@@ -1215,12 +1225,76 @@ async function loadTodayCourseItems(){
 }
 
 let simulatorQuestions=[],simulatorSelections=new Map(),simulatorIndex=0,simulatorAttemptId=null,simulatorBusy=false;
+let simulatorTopicCatalog=[],selectedSimulatorTopicIds=[];
 const SIMULATOR_PAGE_SIZE=3;
+async function loadSimulatorTopicPicker(){
+  const host=$('simulatorTopicPicker');
+  host.innerHTML='<div class="empty">Cargando temas disponibles…</div>';
+  try{
+    const {data,error}=await db.from('questions')
+      .select('topic_id,topics(id,name,specialties(name))')
+      .eq('active',true).eq('review_status','verified');
+    if(error)throw error;
+    const unique=new Map();
+    (data||[]).forEach(row=>{
+      const t=row.topics;
+      if(t?.id&&t?.name)unique.set(String(t.id),{
+        id:String(t.id),name:t.name,
+        specialty:t.specialties?.name||'Sin especialidad'
+      });
+    });
+    simulatorTopicCatalog=[...unique.values()].sort((a,b)=>
+      a.specialty.localeCompare(b.specialty,'es')||a.name.localeCompare(b.name,'es')
+    );
+    selectedSimulatorTopicIds=selectedSimulatorTopicIds.filter(id=>simulatorTopicCatalog.some(t=>t.id===id));
+    renderSimulatorTopicPicker();
+  }catch(err){
+    console.error('Cargar temas del simulador:',err);
+    host.innerHTML='<div class="empty">No se pudieron cargar los temas. Intenta volver a entrar a Simuladores.</div>';
+  }
+}
+function renderSimulatorTopicPicker(){
+  const host=$('simulatorTopicPicker');
+  $('simulatorTopicCount').textContent=`${selectedSimulatorTopicIds.length} de 6 seleccionados`;
+  if(!simulatorTopicCatalog.length){
+    host.innerHTML='<div class="empty">No hay temas con preguntas verificadas disponibles.</div>';
+    return;
+  }
+  const groups=new Map();
+  simulatorTopicCatalog.forEach(t=>{
+    if(!groups.has(t.specialty))groups.set(t.specialty,[]);
+    groups.get(t.specialty).push(t);
+  });
+  host.innerHTML=[...groups.entries()].map(([specialty,topics])=>`
+    <div style="border:1px solid var(--line);border-radius:13px;padding:10px 12px">
+      <strong style="font-size:12px;color:var(--gold)">${esc(specialty)}</strong>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:7px;margin-top:8px">
+        ${topics.map(t=>`<label style="display:flex;gap:8px;align-items:center;font-size:13px;padding:7px;border-radius:9px;background:var(--cream)">
+          <input type="checkbox" data-sim-topic="${esc(t.id)}" ${selectedSimulatorTopicIds.includes(t.id)?'checked':''} ${selectedSimulatorTopicIds.length>=6&&!selectedSimulatorTopicIds.includes(t.id)?'disabled':''}>
+          <span>${esc(t.name)}</span>
+        </label>`).join('')}
+      </div>
+    </div>`).join('');
+  host.querySelectorAll('[data-sim-topic]').forEach(input=>input.addEventListener('change',()=>{
+    const id=String(input.dataset.simTopic);
+    if(input.checked){
+      if(selectedSimulatorTopicIds.length>=6){
+        input.checked=false;
+        toast('Puedes seleccionar máximo 6 temas por simulador.');
+        return;
+      }
+      if(!selectedSimulatorTopicIds.includes(id))selectedSimulatorTopicIds.push(id);
+    }else{
+      selectedSimulatorTopicIds=selectedSimulatorTopicIds.filter(x=>x!==id);
+    }
+    renderSimulatorTopicPicker();
+  }));
+}
 async function startQuestions(){
   $('simulatorHome').classList.remove('hidden');$('simulatorRunner').classList.add('hidden');$('simulatorResults').classList.add('hidden');$('questionEmpty').classList.add('hidden');
   const goal=Math.max(1,Math.min(280,Number(profile?.daily_goal||30)));
   $('simulatorGoalLabel').textContent=`Tu configuración actual: ${goal} preguntas por día. Puedes modificarla desde Perfil.`;
-  await loadSimulatorHistory();
+  await Promise.all([loadSimulatorHistory(),loadSimulatorTopicPicker()]);
 }
 async function loadSimulatorHistory(showAll=false){
   const host=$('simulatorHistory');host.innerHTML='<div class="empty">Cargando historial…</div>';
@@ -1286,11 +1360,21 @@ async function startNewSimulator(){
     const {data,error}=await db.from('questions').select('id,source_ref,stem,explanation,pearl,gpc_source,difficulty,topic_id,topics(name,specialties(name)),clinical_cases(case_text,title),question_options(id,option_key,option_text,sort_order)').eq('active',true).eq('review_status','verified').order('created_at',{ascending:true});
     if(error)throw error;
     const bank=data||[];if(!bank.length){$('questionEmpty').classList.remove('hidden');toast('No hay preguntas verificadas disponibles.');return}
+    if(!selectedSimulatorTopicIds.length){
+      toast('Selecciona al menos un tema para tu simulador.');
+      return;
+    }
+    // El banco se filtra por los temas elegidos; solo entran preguntas activas y verificadas.
+    const selectedBank=bank.filter(q=>selectedSimulatorTopicIds.includes(String(q.topic_id)));
+    if(!selectedBank.length){
+      toast('No hay preguntas verificadas para los temas seleccionados.');
+      return;
+    }
     // Todos los tipos de acceso vigentes pueden utilizar el simulador sin límite de preguntas.
     // La vigencia de la cuenta se valida en Supabase al iniciar y guardar respuestas.
     const configuredGoal=Math.max(1,Math.min(280,Number(profile?.daily_goal||30)));
     const goal=configuredGoal;
-    simulatorQuestions=bank.map(q=>({q,sort:Math.random()})).sort((a,b)=>a.sort-b.sort).slice(0,Math.min(goal,bank.length)).map(x=>x.q);
+    simulatorQuestions=selectedBank.map(q=>({q,sort:Math.random()})).sort((a,b)=>a.sort-b.sort).slice(0,Math.min(goal,selectedBank.length)).map(x=>x.q);
     if(simulatorQuestions.length<goal)toast(`Hay ${simulatorQuestions.length} preguntas verificadas disponibles; se usarán todas.`);
     const {data:attempt,error:ae}=await db.from('attempts').insert({user_id:currentUser.id,mode:'simulator',total_questions:simulatorQuestions.length,question_ids:simulatorQuestions.map(q=>q.id)}).select().single();
     if(ae)throw ae;
