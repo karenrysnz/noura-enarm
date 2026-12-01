@@ -1134,7 +1134,28 @@ async function uploadCourseCalendar(file){if(!file)return;const clean=file.name.
 $('openCalendarBtn').onclick=openCourseCalendar;$('openProgressCalendar').onclick=openCourseCalendar;
 if($('uploadCalendarBtn'))$('uploadCalendarBtn').onclick=()=>$('homeCalendarFile').click();$('uploadProgressCalendar').onclick=()=>$('homeCalendarFile').click();
 $('homeCalendarFile').addEventListener('change',async e=>{const file=e.target.files?.[0];if(file)await uploadCourseCalendar(file);e.target.value='';});
-async function getDataset(){const {data:answers}=await db.from('attempt_answers').select('id,attempt_id,question_id,is_correct,answered_at').order('answered_at',{ascending:false});const {data:questionsData}=await db.from('questions').select('id,topic_id');const {data:topics}=await db.from('topics').select('id,name,specialty_id,specialties(id,name)');const {data:attempts}=await db.from('attempts').select('id,total_questions,answered_questions,correct_answers,started_at,completed_at').order('started_at',{ascending:false});return {answers:answers||[],questions:questionsData||[],topics:topics||[],attempts:attempts||[]}}
+async function getDataset(){
+ const {data:attempts,error:attemptError}=await db.from('attempts')
+  .select('id,total_questions,answered_questions,correct_answers,started_at,completed_at')
+  .eq('user_id',currentUser.id)
+  .order('started_at',{ascending:false});
+ if(attemptError)throw attemptError;
+ const attemptIds=(attempts||[]).map(a=>a.id);
+ let answers=[];
+ if(attemptIds.length){
+  const {data,error}=await db.from('attempt_answers')
+   .select('id,attempt_id,question_id,is_correct,answered_at')
+   .in('attempt_id',attemptIds)
+   .order('answered_at',{ascending:false});
+  if(error)throw error;
+  answers=data||[];
+ }
+ const {data:questionsData,error:questionError}=await db.from('questions').select('id,topic_id');
+ if(questionError)throw questionError;
+ const {data:topics,error:topicError}=await db.from('topics').select('id,name,specialty_id,specialties(id,name)');
+ if(topicError)throw topicError;
+ return {answers,questions:questionsData||[],topics:topics||[],attempts:attempts||[]};
+}
 async function loadDashboard(){await loadTodayCourseItems();const d=await getDataset();const {answers,questions:qs,topics,attempts}=d;const correct=answers.filter(a=>a.is_correct).length;$('statAnswered').textContent=answers.length;$('statAccuracy').textContent=(answers.length?Math.round(correct/answers.length*100):0)+'%';$('statAttempts').textContent=attempts.length;buildSpecialtyStats(answers,qs,topics);renderToday();renderIdentityDashboard();}
 const ENARM_CORE_AREAS=[
  {key:'mi',name:'Medicina Interna',topics:[
@@ -1191,16 +1212,49 @@ function normTopic(v){return String(v||'').toLocaleLowerCase('es').normalize('NF
 function topicMatches(topicName,aliases){const n=normTopic(topicName);return aliases.some(a=>{const x=normTopic(a);return n===x||(x.length>=5&&(n.includes(x)||x.includes(n)))})}
 function statusFor(total,pct){return total<5?'gray':pct>=75?'green':pct>=60?'yellow':'red'}
 function buildSpecialtyStats(answers,qs,topics){
- const qmap=new Map(qs.map(q=>[q.id,q.topic_id]));const tmap=new Map(topics.map(t=>[t.id,t]));
+ const qmap=new Map(qs.map(q=>[String(q.id),q.topic_id==null?null:String(q.topic_id)]));
+ const tmap=new Map(topics.map(t=>[String(t.id),t]));
+ const specialtyNameForTopic=t=>{
+  const rel=Array.isArray(t?.specialties)?t.specialties[0]:t?.specialties;
+  return rel?.name||'';
+ };
  coreAreaStats=ENARM_CORE_AREAS.map(area=>{
-  const topicStats=area.topics.map(([name,freq,aliases])=>{
-   const matchingTopicIds=new Set(topics.filter(t=>topicMatches(t.name,aliases)).map(t=>t.id));
-   const related=answers.filter(a=>matchingTopicIds.has(qmap.get(a.question_id)));
-   const correct=related.filter(a=>a.is_correct).length;const total=related.length;const pct=total?Math.round(correct/total*100):0;
-   return {name,freq,total,correct,errors:total-correct,pct,status:statusFor(total,pct)};
+  // El total de la especialidad se calcula con la relación real topics -> specialties
+  // de Supabase, no con los alias editoriales de los 10 temas prioritarios.
+  const areaKey=normTopic(area.name);
+  const specialtyTopicIds=new Set(topics
+   .filter(t=>normTopic(specialtyNameForTopic(t))===areaKey)
+   .map(t=>String(t.id)));
+  const specialtyAnswers=answers.filter(a=>{
+   const topicId=qmap.get(String(a.question_id));
+   return topicId!=null&&specialtyTopicIds.has(topicId);
   });
-  const total=topicStats.reduce((n,t)=>n+t.total,0),correct=topicStats.reduce((n,t)=>n+t.correct,0),pct=total?Math.round(correct/total*100):0;
-  return {...area,topicStats,total,correct,errors:total-correct,pct,status:statusFor(total,pct)};
+  const specialtyCorrect=specialtyAnswers.filter(a=>a.is_correct===true).length;
+  const total=specialtyAnswers.length;
+  const correct=specialtyCorrect;
+  const pct=total?Math.round(correct/total*100):0;
+
+  // El desglose conserva los 10 temas ENARM configurados y sus alias.
+  const topicStats=area.topics.map(([name,freq,aliases])=>{
+   const matchingTopicIds=new Set(topics.filter(t=>topicMatches(t.name,aliases)).map(t=>String(t.id)));
+   const related=specialtyAnswers.filter(a=>matchingTopicIds.has(qmap.get(String(a.question_id))));
+   const topicCorrect=related.filter(a=>a.is_correct===true).length;
+   const topicTotal=related.length;
+   const topicPct=topicTotal?Math.round(topicCorrect/topicTotal*100):0;
+   return {name,freq,total:topicTotal,correct:topicCorrect,errors:topicTotal-topicCorrect,pct:topicPct,status:statusFor(topicTotal,topicPct)};
+  });
+
+  const matchedTopicIds=new Set();
+  topicStats.forEach(ts=>{
+   const aliases=area.topics.find(x=>x[0]===ts.name)?.[2]||[];
+   topics.filter(t=>topicMatches(t.name,aliases)).forEach(t=>matchedTopicIds.add(String(t.id)));
+  });
+  const otherAnswers=specialtyAnswers.filter(a=>!matchedTopicIds.has(qmap.get(String(a.question_id))));
+  const otherCorrect=otherAnswers.filter(a=>a.is_correct===true).length;
+  const otherTopicCount=new Set(otherAnswers.map(a=>qmap.get(String(a.question_id))).filter(Boolean)).size;
+
+  return {...area,topicStats,total,correct,errors:total-correct,pct,status:statusFor(total,pct),
+   otherTotal:otherAnswers.length,otherCorrect,otherErrors:otherAnswers.length-otherCorrect,otherTopicCount};
  }).sort((a,b)=>{if(a.total<5&&b.total>=5)return 1;if(b.total<5&&a.total>=5)return -1;return a.pct-b.pct});
  specialtyStats=coreAreaStats.map(a=>({name:a.name,total:a.total,correct:a.correct,pct:a.pct}));
  renderSpecialtyList('specialtyList',coreAreaStats,'specialtyDetail');
@@ -1221,7 +1275,7 @@ function renderSpecialtyList(id,arr,detailId){
 function renderCoreAreaDetail(el,area){
  if(!el||!area)return;
  const ordered=[...area.topicStats].sort((a,b)=>{if(a.total<5&&b.total>=5)return 1;if(b.total<5&&a.total>=5)return -1;return a.pct-b.pct});
- el.innerHTML=`<div class="topic-detail-head"><div><div class="eyebrow">Desglose por tema</div><strong>${esc(area.name)}</strong></div><span class="topic-status status-${area.status}">${area.total<5?'Datos insuficientes':area.pct+'% global'}</span></div>${ordered.map((t,i)=>{const label=t.status==='gray'?'Datos insuficientes':t.status==='green'?'Dominado':t.status==='yellow'?'Reforzar':'Prioridad alta';return `<div class="topic-line"><span class="topic-rank">${i+1}</span><div><div class="topic-name">${esc(t.name)}</div><div class="topic-meta">Top ENARM 2024–2026 · Referencia 2026: ×${t.freq} · ${t.correct}/${t.total} aciertos · ${t.errors} errores</div><div class="topic-progress"><span class="status-${t.status}" style="width:${t.total>=5?t.pct:0}%"></span></div></div><span class="topic-status status-${t.status}">${t.total>=5?t.pct+'%':label}</span></div>`}).join('')}<div class="topic-detail-note">Temas seleccionados según los rankings y comparativos de ENARM 2024, 2025 y 2026 compartidos. Se ordenan aquí por el rendimiento individual. El color requiere al menos 5 respuestas por tema. Las respuestas y porcentajes corresponden exclusivamente a esta cuenta.</div>`;
+ el.innerHTML=`<div class="topic-detail-head"><div><div class="eyebrow">Desglose por tema</div><strong>${esc(area.name)}</strong></div><span class="topic-status status-${area.status}">${area.total<5?'Datos insuficientes':area.pct+'% global'}</span></div>${ordered.map((t,i)=>{const label=t.status==='gray'?'Datos insuficientes':t.status==='green'?'Dominado':t.status==='yellow'?'Reforzar':'Prioridad alta';return `<div class="topic-line"><span class="topic-rank">${i+1}</span><div><div class="topic-name">${esc(t.name)}</div><div class="topic-meta">Top ENARM 2024–2026 · Referencia 2026: ×${t.freq} · ${t.correct}/${t.total} aciertos · ${t.errors} errores</div><div class="topic-progress"><span class="status-${t.status}" style="width:${t.total>=5?t.pct:0}%"></span></div></div><span class="topic-status status-${t.status}">${t.total>=5?t.pct+'%':label}</span></div>`}).join('')}${area.otherTotal?`<div class="topic-line"><span class="topic-rank">+</span><div><div class="topic-name">Otros temas de ${esc(area.name)}</div><div class="topic-meta">${area.otherCorrect}/${area.otherTotal} aciertos · ${area.otherErrors} errores · ${area.otherTopicCount} temas adicionales registrados</div></div><span class="topic-status">${area.otherTotal} preguntas</span></div>`:''}<div class="topic-detail-note">Temas seleccionados según los rankings y comparativos de ENARM 2024, 2025 y 2026 compartidos. Se ordenan aquí por el rendimiento individual. El color requiere al menos 5 respuestas por tema. El total de cada especialidad se obtiene de la relación real entre preguntas, temas y especialidades en Supabase; los temas adicionales también se contabilizan. Las respuestas y porcentajes corresponden exclusivamente a esta cuenta.</div>`;
 }
 function renderToday(){
  const courseItems=todayCourseItems||[];
