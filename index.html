@@ -657,9 +657,21 @@ z-index: 20;
           <strong>Temas del simulador</strong>
           <span class="mini" id="simulatorTopicCount">0 de 6 seleccionados</span>
         </div>
-        <p class="mini" style="margin:6px 0 12px">Selecciona hasta 6 temas. El simulador incluirá preguntas verificadas únicamente de los temas elegidos.</p>
-        <div id="simulatorTopicPicker" class="grid" style="gap:8px;max-height:320px;overflow:auto">
+        <p class="mini" style="margin:6px 0 12px">Escribe el tema que quieres estudiar y selecciona hasta 6 resultados. El simulador incluirá preguntas verificadas únicamente de los temas elegidos.</p>
+        <div style="position:relative;margin-bottom:10px">
+          <input id="simulatorTopicSearch" type="search" autocomplete="off" placeholder="Buscar tema: apendicitis, diabetes, embarazo…" aria-label="Buscar temas para el simulador" style="width:100%;border:1px solid var(--gold2);border-radius:14px;background:#fff;padding:14px 44px 14px 42px;font:inherit;outline:none">
+          <span aria-hidden="true" style="position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--gold);font-size:20px">⌕</span>
+          <button type="button" id="clearSimulatorTopicSearch" aria-label="Limpiar búsqueda" title="Limpiar búsqueda" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);border:0;background:transparent;color:var(--muted);font-size:20px;display:none">×</button>
+        </div>
+        <div id="simulatorTopicPicker" class="grid" style="gap:8px;max-height:260px;overflow:auto">
           <div class="empty">Cargando temas disponibles…</div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0 8px">
+          <strong>Temas seleccionados</strong>
+          <button type="button" id="clearSimulatorTopics" class="btn ghost" style="padding:7px 10px;font-size:12px">Limpiar selección</button>
+        </div>
+        <div id="simulatorSelectedTopics" style="display:flex;flex-wrap:wrap;gap:8px;min-height:42px;padding:10px;border:1px solid var(--line);border-radius:13px;background:#fff">
+          <span class="mini">Aún no has seleccionado temas.</span>
         </div>
       </div>
       <button class="btn" id="startSimulatorBtn" type="button">Iniciar simulador →</button>
@@ -1227,6 +1239,22 @@ async function loadTodayCourseItems(){
 let simulatorQuestions=[],simulatorSelections=new Map(),simulatorIndex=0,simulatorAttemptId=null,simulatorBusy=false;
 let simulatorTopicCatalog=[],selectedSimulatorTopicIds=[];
 const SIMULATOR_PAGE_SIZE=3;
+function normalizeSimulatorSearch(value){
+  return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es').trim();
+}
+function renderSimulatorSelectedTopics(){
+  const host=$('simulatorSelectedTopics');
+  if(!selectedSimulatorTopicIds.length){
+    host.innerHTML='<span class="mini">Aún no has seleccionado temas.</span>';
+    return;
+  }
+  const selected=selectedSimulatorTopicIds.map(id=>simulatorTopicCatalog.find(t=>t.id===id)).filter(Boolean);
+  host.innerHTML=selected.map(t=>`<span style="display:inline-flex;align-items:center;gap:8px;background:#f6efe2;border:1px solid #eadcc4;border-radius:999px;padding:8px 11px;font-size:13px"><span>${esc(t.name)}</span><button type="button" data-remove-sim-topic="${esc(t.id)}" aria-label="Quitar ${esc(t.name)}" style="border:0;background:transparent;color:#80602c;font-size:17px;line-height:1;cursor:pointer">×</button></span>`).join('');
+  host.querySelectorAll('[data-remove-sim-topic]').forEach(btn=>btn.addEventListener('click',()=>{
+    selectedSimulatorTopicIds=selectedSimulatorTopicIds.filter(id=>id!==String(btn.dataset.removeSimTopic));
+    renderSimulatorTopicPicker();
+  }));
+}
 async function loadSimulatorTopicPicker(){
   const host=$('simulatorTopicPicker');
   host.innerHTML='<div class="empty">Cargando temas disponibles…</div>';
@@ -1247,6 +1275,16 @@ async function loadSimulatorTopicPicker(){
       a.specialty.localeCompare(b.specialty,'es')||a.name.localeCompare(b.name,'es')
     );
     selectedSimulatorTopicIds=selectedSimulatorTopicIds.filter(id=>simulatorTopicCatalog.some(t=>t.id===id));
+    if(!$('simulatorTopicSearch').dataset.bound){
+      $('simulatorTopicSearch').addEventListener('input',renderSimulatorTopicPicker);
+      $('clearSimulatorTopicSearch').addEventListener('click',()=>{
+        $('simulatorTopicSearch').value='';renderSimulatorTopicPicker();$('simulatorTopicSearch').focus();
+      });
+      $('clearSimulatorTopics').addEventListener('click',()=>{
+        selectedSimulatorTopicIds=[];renderSimulatorTopicPicker();
+      });
+      $('simulatorTopicSearch').dataset.bound='1';
+    }
     renderSimulatorTopicPicker();
   }catch(err){
     console.error('Cargar temas del simulador:',err);
@@ -1256,32 +1294,39 @@ async function loadSimulatorTopicPicker(){
 function renderSimulatorTopicPicker(){
   const host=$('simulatorTopicPicker');
   $('simulatorTopicCount').textContent=`${selectedSimulatorTopicIds.length} de 6 seleccionados`;
-  if(!simulatorTopicCatalog.length){
-    host.innerHTML='<div class="empty">No hay temas con preguntas verificadas disponibles.</div>';
+  renderSimulatorSelectedTopics();
+  const query=normalizeSimulatorSearch($('simulatorTopicSearch').value);
+  $('clearSimulatorTopicSearch').style.display=query?'block':'none';
+  if(!query){
+    host.innerHTML='<div class="empty">Escribe una palabra o tema para ver coincidencias. Por ejemplo: apendicitis, diabetes o embarazo.</div>';
     return;
   }
-  const groups=new Map();
-  simulatorTopicCatalog.forEach(t=>{
-    if(!groups.has(t.specialty))groups.set(t.specialty,[]);
-    groups.get(t.specialty).push(t);
-  });
-  host.innerHTML=[...groups.entries()].map(([specialty,topics])=>`
-    <div style="border:1px solid var(--line);border-radius:13px;padding:10px 12px">
-      <strong style="font-size:12px;color:var(--gold)">${esc(specialty)}</strong>
-      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:7px;margin-top:8px">
-        ${topics.map(t=>`<label style="display:flex;gap:8px;align-items:center;font-size:13px;padding:7px;border-radius:9px;background:var(--cream)">
-          <input type="checkbox" data-sim-topic="${esc(t.id)}" ${selectedSimulatorTopicIds.includes(t.id)?'checked':''} ${selectedSimulatorTopicIds.length>=6&&!selectedSimulatorTopicIds.includes(t.id)?'disabled':''}>
-          <span>${esc(t.name)}</span>
-        </label>`).join('')}
-      </div>
-    </div>`).join('');
+  const terms=query.split(/\s+/).filter(Boolean);
+  const matches=simulatorTopicCatalog.map(t=>{
+    const name=normalizeSimulatorSearch(t.name),specialty=normalizeSimulatorSearch(t.specialty);
+    const allText=name+' '+specialty;
+    const matched=terms.every(term=>allText.includes(term));
+    const score=(name===query?100:name.startsWith(query)?60:name.includes(query)?40:terms.reduce((n,term)=>n+(name.includes(term)?8:0),0));
+    return {t,matched,score};
+  }).filter(x=>x.matched).sort((a,b)=>b.score-a.score||a.t.name.localeCompare(b.t.name,'es')).slice(0,30).map(x=>x.t);
+  if(!matches.length){
+    host.innerHTML='<div class="empty">No encontramos temas relacionados. Prueba con otra palabra o un término más general.</div>';
+    return;
+  }
+  host.innerHTML=matches.map(t=>{
+    const chosen=selectedSimulatorTopicIds.includes(t.id);
+    const locked=selectedSimulatorTopicIds.length>=6&&!chosen;
+    return `<label style="display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:13px;padding:11px 12px;background:${chosen?'#fcf7ed':'#fff'};cursor:${locked?'not-allowed':'pointer'};opacity:${locked?'.55':'1'}">
+      <input type="checkbox" data-sim-topic="${esc(t.id)}" ${chosen?'checked':''} ${locked?'disabled':''} style="width:18px;height:18px;accent-color:var(--gold);flex:none">
+      <span style="flex:1;min-width:0"><strong style="display:block;font-size:14px">${esc(t.name)}</strong><span class="mini">${esc(t.specialty)}</span></span>
+      <span aria-hidden="true" style="color:var(--gold);font-size:19px">${chosen?'✓':'＋'}</span>
+    </label>`;
+  }).join('');
   host.querySelectorAll('[data-sim-topic]').forEach(input=>input.addEventListener('change',()=>{
     const id=String(input.dataset.simTopic);
     if(input.checked){
       if(selectedSimulatorTopicIds.length>=6){
-        input.checked=false;
-        toast('Puedes seleccionar máximo 6 temas por simulador.');
-        return;
+        input.checked=false;toast('Puedes seleccionar máximo 6 temas por simulador.');return;
       }
       if(!selectedSimulatorTopicIds.includes(id))selectedSimulatorTopicIds.push(id);
     }else{
