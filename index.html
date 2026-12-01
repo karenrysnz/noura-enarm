@@ -422,6 +422,17 @@ z-index: 20;
 .calendar-ai-actions{display:flex;justify-content:flex-end;gap:9px;flex-wrap:wrap;margin-top:18px}
 @media(max-width:600px){.calendar-ai-row{grid-template-columns:1fr}.calendar-ai-dialog{padding:16px}}
 
+
+/* Estado de validación completada: verde, tanto en la lista como en el editor. */
+.bank-row-actions .btn.bank-validated,
+.bank-actions .btn.bank-validated{
+  background:#eaf7f0!important;
+  color:#176044!important;
+  border:1px solid #9bd9be!important;
+  box-shadow:none!important;
+  opacity:1!important;
+}
+
 </style>
 </head>
 <body>
@@ -1944,7 +1955,7 @@ function renderAdminQuestionBankList(){
  <button class="btn secondary" type="button" data-bank-edit="${x.id}">Abrir / editar</button>
  ${x.review_status==='pending'||x.review_status==='needs_correction'
    ? `<button class="btn" type="button" data-bank-validate="${x.id}">Validar</button>`
-   : `<button class="btn secondary" type="button" disabled aria-label="Pregunta validada"><span aria-hidden="true">✓</span> Validada</button>`}
+   : `<button class="btn secondary bank-validated" type="button" disabled aria-label="Pregunta validada"><span aria-hidden="true">✓</span> Validada</button>`}
  ${x.review_status==='validated'
    ? `<button class="btn" type="button" data-bank-publish="${x.id}">Publicar</button>`
    : x.review_status==='published'
@@ -1995,7 +2006,7 @@ function openAdminQuestionEditor(id){
  <div class="field"><label>Referencia</label><input id="beReference" value="${esc(q.source_ref||'')}"></div>
  </div><div class="bank-actions">
  <button class="btn" id="beSave">Guardar cambios</button>
- <button class="btn secondary" id="beValidate" ${q.review_status==='validated'||q.review_status==='published'?'disabled':''}>${q.review_status==='validated'||q.review_status==='published'?'✓ Validada':'Validar'}</button>
+ <button class="btn secondary ${q.review_status==='validated'||q.review_status==='published'?'bank-validated':''}" id="beValidate" ${q.review_status==='validated'||q.review_status==='published'?'disabled':''}>${q.review_status==='validated'||q.review_status==='published'?'✓ Validada':'Validar'}</button>
  <button class="btn" id="bePublish" ${q.review_status!=='validated'?'disabled':''}>${q.review_status==='published'?'✓ Publicada':'Publicar para estudiantes'}</button>
  <button class="btn ghost" id="beClose">Cerrar</button>
  </div><p class="mini" style="margin-top:10px">Estado clínico de la fuente: ${esc(q.clinical_validation||'No especificado')}. La edición no modifica automáticamente la validación de la fuente.</p></div></div>`;
@@ -2036,24 +2047,25 @@ async function setAdminQuestionStatus(id,status){
    toast('Esta pregunta ya está publicada.');
    return;
  }
- const confirmText=status==='published'?'¿Publicar esta pregunta para los estudiantes? Solo será visible en simuladores.':status==='validated'?'¿Marcar esta pregunta como validada?':'¿Cambiar estado?';
- if(!confirm(confirmText))return;
  const validateButton=$('beValidate'),publishButton=$('bePublish');
- if(validateButton)validateButton.disabled=true;
- if(publishButton)publishButton.disabled=true;
+ const editorWasOpen=!!$('bankEditorOverlayMount');
+ if(validateButton&&status==='validated'){validateButton.disabled=true;validateButton.textContent='Validando…';}
+ if(publishButton&&status==='published'){publishButton.disabled=true;publishButton.textContent='Publicando…';}
  try{
    const {data,error}=await db.rpc('noura_admin_set_question_status',{p_question_id:id,p_status:status});
    if(error)throw error;
    if(data?.success===false)throw new Error('Supabase no confirmó el cambio de estado.');
    toast(status==='published'?'Pregunta publicada para estudiantes.':status==='validated'?'Pregunta validada.':'Estado actualizado.');
-   const editorWasOpen=!!$('bankEditorOverlayMount');
-   if(editorWasOpen)closeAdminQuestionEditor();
    await loadAdminQuestionBank();
+   // Si el editor estaba abierto, se vuelve a dibujar con el estado actualizado;
+   // así Validar queda verde y Publicar se habilita sin cerrar la ventana.
+   if(editorWasOpen)openAdminQuestionEditor(id);
  }catch(error){
    console.error('NOURA status update:',error);
    toast('No se pudo cambiar el estado: '+(error.message||'Error de Supabase'));
-   if(validateButton)validateButton.disabled=false;
-   if(publishButton)publishButton.disabled=(adminEditingQuestion?.review_status!=='validated');
+   if(validateButton){validateButton.disabled=false;validateButton.textContent='Validar';}
+   if(publishButton){publishButton.disabled=(adminEditingQuestion?.review_status!=='validated');publishButton.textContent='Publicar para estudiantes';}
+   await loadAdminQuestionBank();
  }
 }
 
