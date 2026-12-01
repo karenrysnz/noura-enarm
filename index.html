@@ -1937,9 +1937,18 @@ function renderAdminQuestionBankList(){
    countLabel.textContent=`Mostrando ${rows.length} de ${total} preguntas · Importadas: ${total} · Validadas: ${adminBankRows.filter(x=>x.review_status==='validated').length} · Publicadas: ${adminBankRows.filter(x=>x.review_status==='published').length} · Por corregir: ${adminBankRows.filter(x=>x.review_status==='needs_correction').length}.`;
  }
  const grouped=new Map();rows.forEach(x=>{const k=x.case_id||x.case_code;if(!grouped.has(k))grouped.set(k,[]);grouped.get(k).push(x);});
- host.innerHTML=grouped.size?[...grouped.entries()].map(([caseId,items])=>`<div class="bank-case"><div class="fc-admin-actions" style="justify-content:space-between"><div><strong>${esc(items[0].case_code)} · ${esc(items[0].title||'Caso clínico')}</strong><div class="mini">${esc(items[0].specialty)} · ${esc(items[0].topic)} · ${esc(items[0].difficulty||'')}</div></div><span class="bank-state ${items.every(x=>x.review_status==='published')?'published':''}">${items.every(x=>x.review_status==='published')?'Publicado':items.some(x=>x.review_status==='validated')?'En validación':'Pendiente'}</span></div>${items.map(x=>`<div class="bank-question-row"><div><strong>${esc(x.external_question_id||x.id)}</strong><div class="mini">${esc((x.stem||'').slice(0,150))}${(x.stem||'').length>150?'…':''}</div><span class="bank-state ${x.review_status}">${x.review_status==='published'?'Publicada':x.review_status==='validated'?'Validada':'Pendiente'}</span></div><div class="bank-row-actions" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><button class="btn secondary" type="button" data-bank-edit="${x.id}">Abrir / editar</button>${x.review_status==='validated'?`<button class="btn" type="button" data-bank-publish="${x.id}">Publicar</button>`:''}${x.review_status==='published'?`<span class="bank-state published">Ya publicada</span>`:''}</div></div>`).join('')}</div>`).join(''):'<div class="empty">No hay preguntas con esos filtros.</div>';
+ host.innerHTML=grouped.size?[...grouped.entries()].map(([caseId,items])=>`<div class="bank-case"><div class="fc-admin-actions" style="justify-content:space-between"><div><strong>${esc(items[0].case_code)} · ${esc(items[0].title||'Caso clínico')}</strong><div class="mini">${esc(items[0].specialty)} · ${esc(items[0].topic)} · ${esc(items[0].difficulty||'')}</div></div><span class="bank-state ${items.every(x=>x.review_status==='published')?'published':''}">${items.every(x=>x.review_status==='published')?'Publicado':items.some(x=>x.review_status==='validated')?'En validación':'Pendiente'}</span></div>${items.map(x=>`<div class="bank-question-row"><div><strong>${esc(x.external_question_id||x.id)}</strong><div class="mini">${esc((x.stem||'').slice(0,150))}${(x.stem||'').length>150?'…':''}</div><span class="bank-state ${x.review_status}">${x.review_status==='published'?'Publicada':x.review_status==='validated'?'Validada':'Pendiente'}</span></div><div class="bank-row-actions" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><button class="btn secondary" type="button" data-bank-edit="${x.id}">Abrir / editar</button>${x.review_status==='pending'||x.review_status==='needs_correction'?`<button class="btn" type="button" data-bank-validate="${x.id}">Validar</button>`:''}${x.review_status==='validated'?`<button class="btn" type="button" data-bank-publish="${x.id}">Publicar</button>`:''}${x.review_status==='published'?`<span class="bank-state published">Ya publicada</span>`:''}</div></div>`).join('')}</div>`).join(''):'<div class="empty">No hay preguntas con esos filtros.</div>';
  // Delegación de eventos para botones que se regeneran al filtrar.
  host.onclick=async(event)=>{
+   const validateButton=event.target.closest('[data-bank-validate]');
+   if(validateButton){
+     event.preventDefault();
+     const id=validateButton.dataset.bankValidate;
+     validateButton.disabled=true;
+     validateButton.textContent='Validando…';
+     await setAdminQuestionStatus(id,'validated');
+     return;
+   }
    const publishButton=event.target.closest('[data-bank-publish]');
    if(publishButton){
      event.preventDefault();
@@ -1963,6 +1972,7 @@ function openAdminQuestionEditor(id){
  const previousMount=$('bankEditorOverlayMount');if(previousMount)previousMount.remove();
  const editorMount=document.createElement('div');editorMount.id='bankEditorOverlayMount';
  editorMount.innerHTML=`<div class="bank-editor-backdrop" id="bankEditorBackdrop" style="position:fixed;inset:0;z-index:2147483000;background:rgba(25,20,12,.58);display:flex;align-items:center;justify-content:center;padding:24px;overflow:auto"><div class="card" role="dialog" aria-modal="true" aria-label="Editar pregunta" style="position:relative;width:min(980px,100%);max-height:calc(100vh - 48px);overflow:auto;margin:auto;border:1px solid var(--gold);box-shadow:0 24px 80px rgba(0,0,0,.25)"><div class="eyebrow">Edición administrativa</div><h3 class="title" style="font-size:25px;margin:8px 0">${esc(q.external_question_id||q.id)}</h3><p class="mini">${esc(q.case_code)} · ${esc(q.specialty)} · ${esc(q.topic)}</p><div class="bank-editor">
+ <div class="field full"><label>Caso clínico completo</label><textarea id="beCaseText" style="min-height:180px">${esc(q.case_text||'')}</textarea><small class="mini">Este texto pertenece al caso clínico y se actualizará para las preguntas que comparten el mismo caso.</small></div>
  <div class="field full"><label>Enunciado</label><textarea id="beStem">${esc(q.stem||'')}</textarea></div>
  <div class="field"><label>Dificultad</label><select id="beDifficulty"><option ${q.difficulty==='Baja'?'selected':''}>Baja</option><option ${q.difficulty==='Media'?'selected':''}>Media</option><option ${q.difficulty==='Alta'?'selected':''}>Alta</option></select></div>
  <div class="field"><label>Perla ENARM</label><textarea id="bePearl">${esc(q.pearl||'')}</textarea></div>
@@ -1989,10 +1999,14 @@ window.openAdminQuestionEditor=openAdminQuestionEditor;
 async function saveAdminQuestion(){
  const q=adminEditingQuestion;if(!q)return;
  const options=(q.options||[]).slice().sort((a,b)=>a.sort_order-b.sort_order).map((o,i)=>({id:o.id,text:$('beOpt'+i).value,correct:document.querySelector('input[name="beCorrect"]:checked')?.value===o.id,feedback:$('beFeedback'+i).value}));
+ const caseText=$('beCaseText').value;
  const patch={stem:$('beStem').value,explanation:$('beExplanation').value,pearl:$('bePearl').value,difficulty:$('beDifficulty').value,source_title:$('beSource').value,source_ref:$('beReference').value,options};
+ // Guardar primero el caso clínico compartido; el RPC existente conserva su validación y guardado de pregunta/opciones.
+ const {error:caseError}=await db.from('clinical_cases').update({case_text:caseText}).eq('id',q.case_id);
+ if(caseError)return toast('No se pudo guardar el caso clínico: '+caseError.message);
  const {error}=await db.rpc('noura_admin_update_question',{p_question_id:q.id,p_patch:patch});
- if(error)return toast('No se guardó: '+error.message);
- toast('Cambios guardados.');await loadAdminQuestionBank();openAdminQuestionEditor(q.id);
+ if(error)return toast('El caso clínico se guardó, pero la pregunta no: '+error.message);
+ toast('Caso clínico y pregunta actualizados. La pregunta volvió a estado pendiente de validación.');await loadAdminQuestionBank();openAdminQuestionEditor(q.id);
 }
 async function setAdminQuestionStatus(id,status){
  const confirmText=status==='published'?'¿Publicar esta pregunta para los estudiantes? Solo será visible en simuladores.':status==='validated'?'¿Marcar esta pregunta como validada?':'¿Cambiar estado?';
