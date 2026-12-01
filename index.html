@@ -1014,7 +1014,7 @@ async function refreshNouraAccess(){
   if(nouraAccess.access_type==='admin'||nouraAccess.full_access){box.classList.add('hidden');return;}
   box.classList.remove('hidden');
   const expired=nouraAccess.status!=='active';
-  box.innerHTML=(expired?'<strong>Tu periodo de acceso gratuito terminó.</strong><p>Tu cuenta, personalización, historial y progreso permanecen guardados. Activa tu suscripción para continuar.</p>':`<strong>Estás usando NOURA como invitad@.</strong><p>Tu experiencia personalizada está activa. Te quedan <b>${Number(nouraAccess.guest_questions_remaining??3)}</b> preguntas de simulador y <b>${Number(nouraAccess.guest_flashcards_remaining??3)}</b> flashcards de prueba.</p><p class="mini">Al terminar tu acceso de invitado, podrás suscribirte sin perder tu historial ni tu progreso.</p>`)+`<div class="fc-admin-actions" style="margin-top:10px"><input id="accountPromoCode" placeholder="Tengo un código promocional" aria-label="Código promocional" style="max-width:260px"><button class="btn secondary" id="applyAccountPromo" type="button">Aplicar código</button></div>`;
+  box.innerHTML=(expired?'<strong>Tu periodo de acceso gratuito terminó.</strong><p>Tu cuenta, personalización, historial y progreso permanecen guardados. Activa tu suscripción para continuar.</p>':`<strong>Tu acceso de prueba está activo.</strong><p>Puedes utilizar los simuladores y las flashcards sin límites durante la vigencia de tu acceso.</p><p class="mini">Al terminar tu periodo de acceso, podrás suscribirte sin perder tu historial ni tu progreso.</p>`)+`<div class="fc-admin-actions" style="margin-top:10px"><input id="accountPromoCode" placeholder="Tengo un código promocional" aria-label="Código promocional" style="max-width:260px"><button class="btn secondary" id="applyAccountPromo" type="button">Aplicar código</button></div>`;
 }
 async function redeemAccountPromo(code,button){if(!code)return toast('Escribe tu código promocional.');if(button)button.disabled=true;const {data,error}=await db.rpc('noura_redeem_promo',{p_code:code});if(button)button.disabled=false;if(error)return toast('No se pudo aplicar: '+error.message);if(!data?.ok)return toast(data?.message||'Código no válido.');toast(data.benefit_type==='discount'?'Descuento registrado para tu cuenta. Se aplicará al checkout cuando se habiliten los pagos.':'Beneficio aplicado correctamente ✦');await refreshNouraAccess();}
 document.addEventListener('click',async e=>{if(e.target?.id==='applyAccountPromo')await redeemAccountPromo($('accountPromoCode')?.value.trim(),e.target);if(e.target?.id==='applyProfilePromo')await redeemAccountPromo($('profilePromoCode')?.value.trim(),e.target);});
@@ -1029,7 +1029,7 @@ async function consumeGuestFlashcard(id){
   if(isNouraAdmin||nouraAccess.full_access)return {allowed:true};
   const {data,error}=await db.rpc('noura_consume_guest_flashcard',{p_flashcard_id:id});
   if(error){console.error(error);toast('No se pudo validar tu acceso. Inténtalo de nuevo.');return {allowed:false};}
-  if(!data?.allowed){toast(data?.reason==='expired'?'Tu acceso de invitado terminó. Conservamos tu progreso.':'Ya utilizaste tus 3 flashcards de invitado. Activa tu suscripción para continuar.');await refreshNouraAccess();return {allowed:false};}
+  if(!data?.allowed){toast(data?.reason==='expired'?'Tu acceso de invitado terminó. Conservamos tu progreso.':'No tienes acceso vigente. Activa tu suscripción para continuar.');await refreshNouraAccess();return {allowed:false};}
   await refreshNouraAccess();return data;
 }
 async function loadProfile(){const {data}=await db.from('profiles').select('*').eq('id',currentUser.id).maybeSingle();profile=data||{daily_goal:40,topic_goal:1,communication_style:'Claro y directo',onboarding_completed:false,available_minutes:90,days_per_week:6,learning_preferences:['preguntas'],focus_mode:'errores',focus_topics:[],study_days:[],active_days:[],preferred_study_time:'mañana'};$('statGoal').textContent=profile.daily_goal||40;await registerActivityDay();renderIdentityDashboard();}
@@ -1286,11 +1286,10 @@ async function startNewSimulator(){
     const {data,error}=await db.from('questions').select('id,source_ref,stem,explanation,pearl,gpc_source,difficulty,topic_id,topics(name,specialties(name)),clinical_cases(case_text,title),question_options(id,option_key,option_text,sort_order)').eq('active',true).eq('review_status','verified').order('created_at',{ascending:true});
     if(error)throw error;
     const bank=data||[];if(!bank.length){$('questionEmpty').classList.remove('hidden');toast('No hay preguntas verificadas disponibles.');return}
+    // Todos los tipos de acceso vigentes pueden utilizar el simulador sin límite de preguntas.
+    // La vigencia de la cuenta se valida en Supabase al iniciar y guardar respuestas.
     const configuredGoal=Math.max(1,Math.min(280,Number(profile?.daily_goal||30)));
-    const guestMode=!isNouraAdmin&&!nouraAccess.full_access;
-    const guestRemaining=Math.max(0,Number(nouraAccess.guest_questions_remaining??3));
-    if(guestMode&&guestRemaining===0){toast('Ya utilizaste tus 3 preguntas de invitado. Tu historial se conserva; activa tu suscripción para continuar.');return;}
-    const goal=guestMode?Math.min(configuredGoal,guestRemaining):configuredGoal;
+    const goal=configuredGoal;
     simulatorQuestions=bank.map(q=>({q,sort:Math.random()})).sort((a,b)=>a.sort-b.sort).slice(0,Math.min(goal,bank.length)).map(x=>x.q);
     if(simulatorQuestions.length<goal)toast(`Hay ${simulatorQuestions.length} preguntas verificadas disponibles; se usarán todas.`);
     const {data:attempt,error:ae}=await db.from('attempts').insert({user_id:currentUser.id,mode:'simulator',total_questions:simulatorQuestions.length,question_ids:simulatorQuestions.map(q=>q.id)}).select().single();
@@ -1341,7 +1340,7 @@ async function finishSimulator(){
       if(!optionId){results.push({q,skipped:true,is_correct:false});continue}
       const {data,error}=await db.rpc('noura_submit_answer',{p_attempt_id:simulatorAttemptId,p_question_id:q.id,p_selected_option_id:optionId});
       if(error)throw error;
-      if(data?.allowed===false){await refreshNouraAccess();throw new Error(data.reason==='expired'?'Tu periodo de invitado terminó.':'Alcanzaste el límite de preguntas de invitado. Tu progreso se conserva.');}
+      if(data?.allowed===false){await refreshNouraAccess();throw new Error(data.reason==='expired'?'Tu periodo de invitado terminó.':'No tienes acceso vigente. Tu progreso se conserva; activa tu suscripción para continuar.');}
       const ok=!!data?.is_correct;if(ok)correct++;
       results.push({q,selected:optionId,is_correct:ok,skipped:false});
     }
