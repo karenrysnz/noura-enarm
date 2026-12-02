@@ -1477,8 +1477,9 @@ async function startNewSimulator(){
       toast('Selecciona al menos un tema para tu simulador.');
       return;
     }
-    // El tema elegido identifica los casos candidatos, pero nunca se filtran
-    // preguntas individuales: cada caso debe entrar completo con sus 3 preguntas.
+    // El tema elegido identifica los casos candidatos. Se agrupan sus
+    // preguntas para mantenerlas consecutivas, pero la meta del usuario
+    // se aplica al número exacto de preguntas, incluso si corta el último caso.
     const selectedTopicSet=new Set(selectedSimulatorTopicIds.map(String));
     const casesMap=new Map();
     bank.forEach(q=>{
@@ -1498,21 +1499,20 @@ async function startNewSimulator(){
       toast('No hay casos clínicos completos (3 preguntas verificadas) para los temas seleccionados.');
       return;
     }
-    // Se mezclan casos completos; las 3 preguntas de cada caso conservan
-    // su orden de creación y permanecen consecutivas en la misma página.
+    // Se mezclan los casos, nunca las preguntas individuales.
     for(let i=completeCases.length-1;i>0;i--){
       const j=Math.floor(Math.random()*(i+1));
       [completeCases[i],completeCases[j]]=[completeCases[j],completeCases[i]];
     }
-    // La meta diaria se interpreta en preguntas, por lo que se redondea
-    // hacia abajo al múltiplo de 3 para no cortar ningún caso.
-    const configuredGoal=Math.max(3,Math.min(280,Number(profile?.daily_goal||30)));
-    const casesToTake=Math.min(completeCases.length,Math.max(1,Math.floor(configuredGoal/3)));
-    simulatorQuestions=completeCases.slice(0,casesToTake).flatMap(group=>group.questions);
+    // La cantidad configurada es el total exacto de preguntas. El último
+    // caso puede aportar solo 1 o 2 preguntas para respetar esa cantidad.
+    const configuredGoal=Math.max(1,Math.min(280,Math.round(Number(profile?.daily_goal||30))));
+    const orderedQuestions=completeCases.flatMap(group=>group.questions);
+    simulatorQuestions=orderedQuestions.slice(0,configuredGoal);
     if(simulatorQuestions.length<configuredGoal){
-      toast(`Se usarán ${simulatorQuestions.length} preguntas en ${casesToTake} casos completos${incompleteCases?`; ${incompleteCases} casos incompletos omitidos`:''}.`);
+      toast(`Hay ${simulatorQuestions.length} preguntas disponibles para los temas seleccionados; tu meta es ${configuredGoal}.`);
     }else if(incompleteCases){
-      toast(`${incompleteCases} casos incompletos se omitieron para conservar siempre las 3 preguntas juntas.`);
+      toast(`${incompleteCases} casos incompletos se omitieron del simulador.`);
     }
     const {data:attempt,error:ae}=await db.from('attempts').insert({user_id:currentUser.id,mode:'simulator',total_questions:simulatorQuestions.length,question_ids:simulatorQuestions.map(q=>q.id)}).select().single();
     if(ae)throw ae;
@@ -1533,8 +1533,8 @@ function renderSimulatorQuestion(){
   $('simulatorQuestionNav').querySelectorAll('[data-sim-jump]').forEach(b=>b.onclick=()=>{simulatorIndex=Number(b.dataset.simJump);renderSimulatorQuestion();});
   const page=simulatorQuestions.slice(pageStart,pageEnd);
   const sharedCase=page[0]?.clinical_cases?.case_text||'';
-  const caseTitle=page[0]?.clinical_cases?.title||'Caso clínico';
-  const caseMarkup=sharedCase?`<section class="card sim-shared-case" style="margin-bottom:16px"><div class="eyebrow">${esc(caseTitle)}</div><div class="stem" style="margin-top:12px">${sharedCase.split('\n').map(line=>`<p>${esc(line)}</p>`).join('')}</div></section>`:'';
+  // No mostrar clinical_cases.title: puede revelar el diagnóstico o la respuesta.
+  const caseMarkup=sharedCase?`<section class="card sim-shared-case" style="margin-bottom:16px"><div class="eyebrow">Caso clínico</div><div class="stem" style="margin-top:12px">${sharedCase.split('\n').map(line=>`<p>${esc(line)}</p>`).join('')}</div></section>`:'';
   const questionsMarkup=page.map((q,offset)=>{const globalIndex=pageStart+offset,selected=simulatorSelections.get(q.id);return `<article class="card sim-question-card" data-sim-card="${globalIndex}"><div class="meta" style="display:flex;justify-content:space-between;align-items:center"><span class="tag">Pregunta ${globalIndex+1}</span><span class="difficulty-pill difficulty-${String(q.difficulty||'Media').toLocaleLowerCase('es')}">Dificultad ${esc(q.difficulty||'Media')}</span></div><div class="eyebrow">Pregunta</div><div class="stem" style="margin:12px 0 20px">${String(q.stem||'').split('\n').map(line=>`<p>${esc(line)}</p>`).join('')}</div>${(q.question_options||[]).slice().sort((a,b)=>a.sort_order-b.sort_order).map(o=>`<button type="button" class="sim-option ${selected===o.id?'selected':''}" data-sim-option="${o.id}" data-sim-qid="${q.id}"><span class="key">${esc(o.option_key)}</span>${esc(o.option_text)}</button>`).join('')}</article>`}).join('');
   $('simulatorQuestionCard').innerHTML=`${caseMarkup}<div class="sim-question-stack">${questionsMarkup}</div>`;
   $('simulatorQuestionCard').querySelectorAll('[data-sim-option]').forEach(b=>b.onclick=()=>{simulatorSelections.set(b.dataset.simQid,b.dataset.simOption);renderSimulatorQuestion();});
