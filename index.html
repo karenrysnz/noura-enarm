@@ -1306,7 +1306,7 @@ async function loadTodayCourseItems(){
 
 let simulatorQuestions=[],simulatorSelections=new Map(),simulatorIndex=0,simulatorAttemptId=null,simulatorBusy=false;
 let simulatorTopicCatalog=[],selectedSimulatorTopicIds=[];
-const SIMULATOR_PAGE_SIZE=3;
+const SIMULATOR_PAGE_SIZE=3; // Un bloque/página equivale siempre a un caso clínico completo.
 function normalizeSimulatorSearch(value){
   return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es').trim();
 }
@@ -1470,25 +1470,50 @@ async function startNewSimulator(){
   const btn=$('startSimulatorBtn');btn.disabled=true;
   try{
     if(!isNouraAdmin&&nouraAccess.status!=='active'){toast('Tu periodo de invitado terminó. Tu historial se conserva; activa tu suscripción para continuar.');return;}
-    const {data,error}=await db.from('questions').select('id,source_ref,stem,explanation,pearl,gpc_source,difficulty,topic_id,topics(name,specialties(name)),clinical_cases(case_text,title),question_options(id,option_key,option_text,sort_order)').eq('active',true).eq('review_status','verified').order('created_at',{ascending:true});
+    const {data,error}=await db.from('questions').select('id,case_id,source_ref,stem,explanation,pearl,gpc_source,difficulty,topic_id,topics(name,specialties(name)),clinical_cases(case_text,title),question_options(id,option_key,option_text,sort_order)').eq('active',true).eq('review_status','verified').order('created_at',{ascending:true});
     if(error)throw error;
     const bank=data||[];if(!bank.length){$('questionEmpty').classList.remove('hidden');toast('No hay preguntas verificadas disponibles.');return}
     if(!selectedSimulatorTopicIds.length){
       toast('Selecciona al menos un tema para tu simulador.');
       return;
     }
-    // El banco se filtra por los temas elegidos; solo entran preguntas activas y verificadas.
-    const selectedBank=bank.filter(q=>selectedSimulatorTopicIds.includes(String(q.topic_id)));
-    if(!selectedBank.length){
-      toast('No hay preguntas verificadas para los temas seleccionados.');
+    // El tema elegido identifica los casos candidatos, pero nunca se filtran
+    // preguntas individuales: cada caso debe entrar completo con sus 3 preguntas.
+    const selectedTopicSet=new Set(selectedSimulatorTopicIds.map(String));
+    const casesMap=new Map();
+    bank.forEach(q=>{
+      const caseId=q.case_id??q.clinical_cases?.id;
+      if(caseId==null)return;
+      const key=String(caseId);
+      if(!casesMap.has(key))casesMap.set(key,[]);
+      casesMap.get(key).push(q);
+    });
+    const candidateCases=[...casesMap.entries()]
+      .filter(([,questions])=>questions.some(q=>selectedTopicSet.has(String(q.topic_id))));
+    const completeCases=candidateCases
+      .filter(([,questions])=>questions.length===3)
+      .map(([caseId,questions])=>({caseId,questions}));
+    const incompleteCases=candidateCases.length-completeCases.length;
+    if(!completeCases.length){
+      toast('No hay casos clínicos completos (3 preguntas verificadas) para los temas seleccionados.');
       return;
     }
-    // Todos los tipos de acceso vigentes pueden utilizar el simulador sin límite de preguntas.
-    // La vigencia de la cuenta se valida en Supabase al iniciar y guardar respuestas.
-    const configuredGoal=Math.max(1,Math.min(280,Number(profile?.daily_goal||30)));
-    const goal=configuredGoal;
-    simulatorQuestions=selectedBank.map(q=>({q,sort:Math.random()})).sort((a,b)=>a.sort-b.sort).slice(0,Math.min(goal,selectedBank.length)).map(x=>x.q);
-    if(simulatorQuestions.length<goal)toast(`Hay ${simulatorQuestions.length} preguntas verificadas disponibles; se usarán todas.`);
+    // Se mezclan casos completos; las 3 preguntas de cada caso conservan
+    // su orden de creación y permanecen consecutivas en la misma página.
+    for(let i=completeCases.length-1;i>0;i--){
+      const j=Math.floor(Math.random()*(i+1));
+      [completeCases[i],completeCases[j]]=[completeCases[j],completeCases[i]];
+    }
+    // La meta diaria se interpreta en preguntas, por lo que se redondea
+    // hacia abajo al múltiplo de 3 para no cortar ningún caso.
+    const configuredGoal=Math.max(3,Math.min(280,Number(profile?.daily_goal||30)));
+    const casesToTake=Math.min(completeCases.length,Math.max(1,Math.floor(configuredGoal/3)));
+    simulatorQuestions=completeCases.slice(0,casesToTake).flatMap(group=>group.questions);
+    if(simulatorQuestions.length<configuredGoal){
+      toast(`Se usarán ${simulatorQuestions.length} preguntas en ${casesToTake} casos completos${incompleteCases?`; ${incompleteCases} casos incompletos omitidos`:''}.`);
+    }else if(incompleteCases){
+      toast(`${incompleteCases} casos incompletos se omitieron para conservar siempre las 3 preguntas juntas.`);
+    }
     const {data:attempt,error:ae}=await db.from('attempts').insert({user_id:currentUser.id,mode:'simulator',total_questions:simulatorQuestions.length,question_ids:simulatorQuestions.map(q=>q.id)}).select().single();
     if(ae)throw ae;
     simulatorAttemptId=attempt.id;simulatorSelections=new Map();simulatorIndex=0;
@@ -1507,7 +1532,11 @@ function renderSimulatorQuestion(){
   $('simulatorQuestionNav').innerHTML=simulatorQuestions.map((x,i)=>`<button type="button" class="${simulatorSelections.has(x.id)?'answered':''} ${i>=pageStart&&i<pageEnd?'current':''}" data-sim-jump="${i}" aria-label="Ir a pregunta ${i+1}">${i+1}</button>`).join('');
   $('simulatorQuestionNav').querySelectorAll('[data-sim-jump]').forEach(b=>b.onclick=()=>{simulatorIndex=Number(b.dataset.simJump);renderSimulatorQuestion();});
   const page=simulatorQuestions.slice(pageStart,pageEnd);
-  $('simulatorQuestionCard').innerHTML=`<div class="sim-question-stack">${page.map((q,offset)=>{const globalIndex=pageStart+offset,selected=simulatorSelections.get(q.id);return `<article class="card sim-question-card" data-sim-card="${globalIndex}"><div class="meta" style="display:flex;justify-content:space-between;align-items:center"><span class="tag">Pregunta ${globalIndex+1}</span><span class="difficulty-pill difficulty-${String(q.difficulty||'Media').toLocaleLowerCase('es')}">Dificultad ${esc(q.difficulty||'Media')}</span></div><div class="eyebrow">Caso clínico</div>${q.clinical_cases?.case_text?`<div class="stem" style="margin:12px 0 16px">${esc(q.clinical_cases.case_text).split(String.fromCharCode(10)).map(x=>`<p>${x}</p>`).join("")}</div>`:""}<div class="eyebrow">Pregunta</div><div class="stem" style="margin:12px 0 20px">${q.stem.split('\n').map(x=>`<p>${esc(x)}</p>`).join('')}</div>${(q.question_options||[]).slice().sort((a,b)=>a.sort_order-b.sort_order).map(o=>`<button type="button" class="sim-option ${selected===o.id?'selected':''}" data-sim-option="${o.id}" data-sim-qid="${q.id}"><span class="key">${esc(o.option_key)}</span>${esc(o.option_text)}</button>`).join('')}</article>`}).join('')}</div>`;
+  const sharedCase=page[0]?.clinical_cases?.case_text||'';
+  const caseTitle=page[0]?.clinical_cases?.title||'Caso clínico';
+  const caseMarkup=sharedCase?`<section class="card sim-shared-case" style="margin-bottom:16px"><div class="eyebrow">${esc(caseTitle)}</div><div class="stem" style="margin-top:12px">${sharedCase.split('\n').map(line=>`<p>${esc(line)}</p>`).join('')}</div></section>`:'';
+  const questionsMarkup=page.map((q,offset)=>{const globalIndex=pageStart+offset,selected=simulatorSelections.get(q.id);return `<article class="card sim-question-card" data-sim-card="${globalIndex}"><div class="meta" style="display:flex;justify-content:space-between;align-items:center"><span class="tag">Pregunta ${globalIndex+1}</span><span class="difficulty-pill difficulty-${String(q.difficulty||'Media').toLocaleLowerCase('es')}">Dificultad ${esc(q.difficulty||'Media')}</span></div><div class="eyebrow">Pregunta</div><div class="stem" style="margin:12px 0 20px">${String(q.stem||'').split('\n').map(line=>`<p>${esc(line)}</p>`).join('')}</div>${(q.question_options||[]).slice().sort((a,b)=>a.sort_order-b.sort_order).map(o=>`<button type="button" class="sim-option ${selected===o.id?'selected':''}" data-sim-option="${o.id}" data-sim-qid="${q.id}"><span class="key">${esc(o.option_key)}</span>${esc(o.option_text)}</button>`).join('')}</article>`}).join('');
+  $('simulatorQuestionCard').innerHTML=`${caseMarkup}<div class="sim-question-stack">${questionsMarkup}</div>`;
   $('simulatorQuestionCard').querySelectorAll('[data-sim-option]').forEach(b=>b.onclick=()=>{simulatorSelections.set(b.dataset.simQid,b.dataset.simOption);renderSimulatorQuestion();});
   $('simPrevBtn').disabled=pageStart===0;
   $('simNextBtn').textContent=pageEnd===total?'Ir a revisión final →':'Siguiente página →';
