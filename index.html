@@ -2022,18 +2022,14 @@ function renderAdminQuestionBankList(){
    if(validateButton){
      event.preventDefault();
      const id=validateButton.dataset.bankValidate;
-     validateButton.disabled=true;
-     validateButton.textContent='Validando…';
-     await setAdminQuestionStatus(id,'validated');
+      await setAdminQuestionStatus(id,'validated',{keepListPosition:true});
      return;
    }
    const publishButton=event.target.closest('[data-bank-publish]');
    if(publishButton){
      event.preventDefault();
      const id=publishButton.dataset.bankPublish;
-     publishButton.disabled=true;
-     publishButton.textContent='Publicando…';
-     await setAdminQuestionStatus(id,'published');
+      await setAdminQuestionStatus(id,'published',{keepListPosition:true});
      return;
    }
    const editButton=event.target.closest('[data-bank-edit]');
@@ -2091,36 +2087,128 @@ async function saveAdminQuestion(){
  if(error)return toast('El caso clínico se guardó, pero la pregunta no: '+error.message);
  toast('Caso clínico y pregunta actualizados. La pregunta volvió a estado pendiente de validación.');await loadAdminQuestionBank();openAdminQuestionEditor(q.id);
 }
-async function setAdminQuestionStatus(id,status){
- const currentQuestion=(adminBankRows||[]).find(x=>String(x.id)===String(id));
- if(status==='published'&&currentQuestion?.review_status!=='validated'){
-   toast('Primero debes validar esta pregunta. Solo las preguntas validadas pueden publicarse.');
-   return;
- }
- if(status==='validated'&&currentQuestion?.review_status==='published'){
-   toast('Esta pregunta ya está publicada.');
-   return;
- }
- const validateButton=$('beValidate'),publishButton=$('bePublish');
- const editorWasOpen=!!$('bankEditorOverlayMount');
- if(validateButton&&status==='validated'){validateButton.disabled=true;validateButton.textContent='Validando…';}
- if(publishButton&&status==='published'){publishButton.disabled=true;publishButton.textContent='Publicando…';}
- try{
-   const {data,error}=await db.rpc('noura_admin_set_question_status',{p_question_id:id,p_status:status});
-   if(error)throw error;
-   if(data?.success===false)throw new Error('Supabase no confirmó el cambio de estado.');
-   toast(status==='published'?'Pregunta publicada para estudiantes.':status==='validated'?'Pregunta validada.':'Estado actualizado.');
-   await loadAdminQuestionBank();
-   // Si el editor estaba abierto, se vuelve a dibujar con el estado actualizado;
-   // así Validar queda verde y Publicar se habilita sin cerrar la ventana.
-   if(editorWasOpen)openAdminQuestionEditor(id);
- }catch(error){
-   console.error('NOURA status update:',error);
-   toast('No se pudo cambiar el estado: '+(error.message||'Error de Supabase'));
-   if(validateButton){validateButton.disabled=false;validateButton.textContent='Validar';}
-   if(publishButton){publishButton.disabled=(adminEditingQuestion?.review_status!=='validated');publishButton.textContent='Publicar para estudiantes';}
-   await loadAdminQuestionBank();
- }
+function updateAdminQuestionRowStatus(id,question){
+  const host=$('bankAdminList');
+  if(!host)return;
+  const rowButton=host.querySelector(`[data-bank-validate="${CSS.escape(String(id))}"],[data-bank-publish="${CSS.escape(String(id))}"]`);
+  const row=rowButton?.closest('.bank-question-row');
+  if(!row)return;
+  const actions=row.querySelector('.bank-row-actions');
+  if(actions){
+    const edit=actions.querySelector('[data-bank-edit]');
+    const editHtml=edit?edit.outerHTML:`<button class="btn secondary" type="button" data-bank-edit="${esc(id)}">Abrir / editar</button>`;
+    const validated=question.review_status==='validated'||question.review_status==='published';
+    const validateHtml=validated
+      ? '<button class="btn secondary bank-validated" type="button" disabled aria-label="Pregunta validada"><span aria-hidden="true">✓</span> Validada</button>'
+      : `<button class="btn" type="button" data-bank-validate="${esc(id)}">Validar</button>`;
+    const publishHtml=question.review_status==='validated'
+      ? `<button class="btn" type="button" data-bank-publish="${esc(id)}">Publicar</button>`
+      : question.review_status==='published'
+        ? '<button class="btn secondary" type="button" disabled><span aria-hidden="true">✓</span> Publicada</button>'
+        : '<button class="btn secondary" type="button" disabled title="Debes validar la pregunta antes de publicarla"><span aria-hidden="true">🔒</span> Publicar</button>';
+    actions.innerHTML=editHtml+validateHtml+publishHtml;
+  }
+  const state=row.querySelector('.bank-state');
+  if(state){
+    state.className='bank-state'+(question.review_status==='published'?' published':question.review_status==='validated'?' validated':'');
+    state.textContent=question.review_status==='published'?'Publicada':question.review_status==='validated'?'Validada':question.review_status==='needs_correction'?'Por corregir':'Pendiente';
+  }
+  const caseCard=row.closest('.bank-case');
+  if(caseCard){
+    const caseState=caseCard.querySelector(':scope > .fc-admin-actions .bank-state');
+    if(caseState){
+      const states=[...caseCard.querySelectorAll('.bank-question-row .bank-state')].map(x=>x.textContent);
+      const allPublished=states.length>0&&states.every(x=>x==='Publicada');
+      const anyValidated=states.some(x=>x==='Validada'||x==='Publicada');
+      caseState.className='bank-state'+(allPublished?' published':'');
+      caseState.textContent=allPublished?'Publicado':anyValidated?'En validación':'Pendiente';
+    }
+  }
+}
+function updateAdminBankCounts(){
+  const label=$('bankAdminStatusText');
+  if(!label)return;
+  const total=adminBankRows.length;
+  const pending=adminBankRows.filter(x=>x.review_status==='pending').length;
+  const validated=adminBankRows.filter(x=>x.review_status==='validated').length;
+  const published=adminBankRows.filter(x=>x.review_status==='published').length;
+  const correction=adminBankRows.filter(x=>x.review_status==='needs_correction').length;
+  const visible=$('bankAdminList')?.querySelectorAll('.bank-question-row').length||0;
+  label.textContent=`Mostrando ${visible} de ${total} preguntas · Importadas pendientes: ${pending} · Validadas: ${validated} · Publicadas: ${published} · Por corregir: ${correction}.`;
+}
+async function setAdminQuestionStatus(id,status,options={}){
+  const currentQuestion=(adminBankRows||[]).find(x=>String(x.id)===String(id));
+  if(!currentQuestion){toast('No se encontró la pregunta en el banco cargado.');return;}
+  if(status==='published'&&currentQuestion.review_status!=='validated'){
+    toast('Primero debes validar esta pregunta. Solo las preguntas validadas pueden publicarse.');
+    return;
+  }
+  if(status==='validated'&&currentQuestion.review_status==='published'){
+    toast('Esta pregunta ya está publicada.');
+    return;
+  }
+  const validateButton=$('beValidate'),publishButton=$('bePublish');
+  const editorWasOpen=!!$('bankEditorOverlayMount');
+  const previousStatus=currentQuestion.review_status;
+  const keepListPosition=!!options.keepListPosition;
+
+  // Actualización optimista: refleja el nuevo estado inmediatamente, antes de esperar a Supabase.
+  currentQuestion.review_status=status;
+  if(keepListPosition){
+    updateAdminQuestionRowStatus(id,currentQuestion);
+    updateAdminBankCounts();
+  }else{
+    if(validateButton&&status==='validated'){
+      validateButton.disabled=true;
+      validateButton.textContent='✓ Validada';
+      validateButton.classList.add('bank-validated');
+    }
+    if(publishButton&&status==='validated'){
+      publishButton.disabled=false;
+      publishButton.textContent='Publicar para estudiantes';
+    }
+    if(publishButton&&status==='published'){
+      publishButton.disabled=true;
+      publishButton.textContent='✓ Publicada';
+    }
+  }
+
+  try{
+    const {data,error}=await db.rpc('noura_admin_set_question_status',{p_question_id:id,p_status:status});
+    if(error)throw error;
+    if(data?.success===false)throw new Error('Supabase no confirmó el cambio de estado.');
+
+    // No recargar el banco tras validar/publicar: evita que la pregunta cambie de lugar.
+    toast(status==='published'?'Pregunta publicada para estudiantes.':status==='validated'?'Pregunta validada. Ya puedes publicarla desde aquí.':'Estado actualizado.');
+    if(editorWasOpen){
+      adminEditingQuestion=currentQuestion;
+      if(status==='validated'){
+        if(validateButton){validateButton.disabled=true;validateButton.textContent='✓ Validada';validateButton.classList.add('bank-validated');}
+        if(publishButton){publishButton.disabled=false;publishButton.textContent='Publicar para estudiantes';}
+      }else if(status==='published'){
+        if(validateButton){validateButton.disabled=true;validateButton.textContent='✓ Validada';validateButton.classList.add('bank-validated');}
+        if(publishButton){publishButton.disabled=true;publishButton.textContent='✓ Publicada';}
+      }
+    }
+  }catch(error){
+    console.error('NOURA status update:',error);
+    currentQuestion.review_status=previousStatus;
+    if(keepListPosition){
+      updateAdminQuestionRowStatus(id,currentQuestion);
+      updateAdminBankCounts();
+    }else{
+      if(validateButton){
+        validateButton.disabled=previousStatus==='validated'||previousStatus==='published';
+        validateButton.textContent=previousStatus==='validated'||previousStatus==='published'?'✓ Validada':'Validar';
+        validateButton.classList.toggle('bank-validated',previousStatus==='validated'||previousStatus==='published');
+      }
+      if(publishButton){
+        publishButton.disabled=previousStatus!=='validated';
+        publishButton.textContent=previousStatus==='published'?'✓ Publicada':'Publicar para estudiantes';
+      }
+    }
+    toast('No se pudo cambiar el estado: '+(error.message||'Error de Supabase'));
+  }
 }
 
 async function checkNouraAdmin(){
