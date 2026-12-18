@@ -433,11 +433,91 @@ z-index: 20;
   opacity:1!important;
 }
 
+
+/* NOURA | ENARM — landing pública */
+#landingView{background:var(--cream);color:var(--ink);min-height:100vh}
+.landing-header{height:86px;padding:0 clamp(18px,4vw,58px);display:flex;align-items:center;justify-content:space-between;gap:22px;background:rgba(255,255,255,.94);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:30;backdrop-filter:blur(14px)}
+.landing-logo{font-weight:950;letter-spacing:.17em;font-size:clamp(17px,2vw,23px);white-space:nowrap}.landing-logo small{display:block;font-size:9px;letter-spacing:.19em;color:var(--gold);margin-top:5px;font-weight:900}.landing-logo .brand-symbol{color:#111!important}
+.landing-nav{display:flex;align-items:center;gap:clamp(12px,2.2vw,28px)}.landing-nav a{color:#625e56;text-decoration:none;font-size:13px;font-weight:700}.landing-nav a:hover{color:var(--gold)}
+.landing-header-actions{display:flex;gap:9px;align-items:center}.landing-header-actions .btn{white-space:nowrap}
+.landing-container{width:min(1180px,calc(100% - 48px));margin:0 auto}
+.landing-hero{display:grid;grid-template-columns:1.08fr .92fr;gap:45px;align-items:center;padding:78px 0 68px;min-height:570px}
+.landing-kicker{font-size:11px;font-weight:950;letter-spacing:.19em;text-transform:uppercase;color:var(--gold)}
+.landing-hero h1{font:500 clamp(48px,6.4vw,82px)/.99 Georgia,serif;letter-spacing:-.055em;margin:20px 0 22px;max-width:680px}.landing-hero h1 span{color:var(--gold)}
+.landing-lead{font-size:17px;line-height:1.8;color:#625e56;max-width:620px;margin:0}
+.landing-cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}.landing-cta .btn{padding:15px 22px;border-radius:14px}
+.landing-equation{margin-top:28px;font-size:10px;letter-spacing:.15em;font-weight:950;color:var(--gold);text-transform:uppercase}.landing-equation b{color:#111;margin:0 4px}
+.landing-visual{min-height:390px;border-radius:34px;background:linear-gradient(145deg,#f3ecdf,#e8ddc9);border:1px solid #e5dac7;position:relative;overflow:hidden;padding:30px;display:flex;align-items:center;justify-content:center}
+.landing-visual:before{content:"";position:absolute;width:320px;height:320px;border-radius:50%;border:1px solid rgba(183,133,47,.25);right:-90px;top:-90px}.landing-visual:after{content:"";position:absolute;width:230px;height:230px;border-radius:50%;border:1px solid rgba(183,133,47,.2);left:-90px;bottom:-90px}
+.landing-study-card{position:relative;z-index:1;width:min(100%,390px);background:rgba(255,255,255,.92);border:1px solid rgba(255,255,255,.9);border-radius:24px;padding:25px;box-shadow:0 22px 60px rgba(76,56,25,.12);transform:rotate(-2deg)}
+.landing-study-brand{font-weight:950;letter-spacing:.16em;font-size:13px}.landing-study-brand small{display:block;font-size:7px;color:var(--gold);letter-spacing:.13em;margin-top:5px}.landing-study-title{font:500 29px/1.12 Georgia,serif;margin:24px 0 7px}.landing-study-title span{color:var(--gold)}.landing-study-sub{font-size:12px;color:#777;line-height:1.5}.landing-progress{height:8px;background:#eee8de;border-radius:99px;margin:18px 0 8px;overflow:hidden}.landing-progress span{display:block;width:76%;height:100%;background:linear-gradient(90deg,#d7b36a,#b7852f);border-radius:99px}.landing-mini-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:18px}.landing-mini-stats div{background:#faf7f1;border-radius:12px;padding:11px}.landing-mini-stats strong{display:block;font-size:18px}.landing-mini-stats small{display:block;font-size:9px;color:#81796d;margin-top:3px}
+.landing-section{padding:68px 0}.landing-section.white{background:#fff}.landing-section-head{text-align:center;max-width:700px;margin:0 auto 34px}.landing-section-head h2{font:500 clamp(32px,4vw,47px)/1.08 Georgia,serif;margin:10px 0 12px}.landing-section-head p{color:#716b62;line-height:1.7;margin:0}
+.landing-features{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.landing-feature{background:#fff;border:1px solid var(--line);border-radius:20px;padding:24px;min-height:190px}.landing-feature .feature-number{font:500 25px Georgia,serif;color:var(--gold)}.landing-feature h3{font:600 19px Georgia,serif;margin:15px 0 8px}.landing-feature p{font-size:13px;line-height:1.65;color:#716b62;margin:0}
+.landing-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.landing-step{padding:24px;border-top:2px solid var(--gold);background:#fcfaf6;border-radius:0 0 18px 18px}.landing-step strong{display:block;font:500 23px Georgia,serif;margin:8px 0}.landing-step p{font-size:13px;line-height:1.65;color:#716b62;margin:0}
+.landing-plan{max-width:440px;margin:0 auto;background:#fff;border:1px solid #e6d8bd;border-radius:24px;padding:30px;text-align:center;box-shadow:var(--shadow)}.landing-plan .price{font:500 55px Georgia,serif;color:var(--gold);margin:12px 0}.landing-plan .price small{font:500 14px Inter,system-ui;color:#777}.landing-plan ul{text-align:left;padding-left:20px;color:#625e56;font-size:13px;line-height:2}
+.landing-final{background:#f1e9dc;text-align:center;padding:66px 20px}.landing-final h2{font:500 clamp(34px,4vw,49px)/1.1 Georgia,serif;margin:10px auto 14px;max-width:720px}.landing-final p{color:#625e56;line-height:1.7;max-width:620px;margin:0 auto}.landing-footer{padding:25px 24px;text-align:center;background:#fff;color:#81796d;font-size:11px;border-top:1px solid var(--line)}
+#authBackLanding{margin-bottom:18px;padding:8px 0;border:0;background:transparent;color:#746b5c;font-size:13px;font-weight:800}
+@media(max-width:850px){.landing-hero{grid-template-columns:1fr;gap:28px;padding:55px 0}.landing-visual{min-height:330px}.landing-features{grid-template-columns:repeat(2,1fr)}.landing-nav{display:none}}
+@media(max-width:560px){.landing-header{height:74px;padding:0 15px}.landing-logo{font-size:15px}.landing-logo small{font-size:7px;letter-spacing:.09em}.landing-header-actions .btn{padding:10px 12px;font-size:12px}.landing-container{width:calc(100% - 32px)}.landing-hero{padding:43px 0}.landing-hero h1{font-size:49px}.landing-lead{font-size:15px}.landing-visual{padding:18px;min-height:300px;border-radius:24px}.landing-study-card{padding:20px}.landing-features,.landing-steps{grid-template-columns:1fr}.landing-section{padding:52px 0}.landing-equation{font-size:8px;letter-spacing:.1em}}
+
 </style>
 </head>
 <body>
+<div id="landingView">
+<header class="landing-header">
+  <a href="#landingTop" style="text-decoration:none;color:inherit" aria-label="NOURA ENARM inicio">
+    <div class="landing-logo">NOURA | ENARM<small>CONOCIMIENTO <span class="brand-symbol">+</span> CONFIANZA <span class="brand-symbol">+</span> DISCIPLINA <span class="brand-symbol">=</span> RESULTADOS</small></div>
+  </a>
+  <nav class="landing-nav" aria-label="Navegación principal">
+    <a href="#landingFeatures">La plataforma</a><a href="#landingHow">Cómo funciona</a><a href="#landingPlans">Planes</a>
+  </nav>
+  <div class="landing-header-actions"><button class="btn secondary" type="button" data-landing-auth="login">Entrar</button><button class="btn" type="button" data-landing-auth="signup">Comenzar ahora</button></div>
+</header>
+<main id="landingTop">
+  <section class="landing-container landing-hero">
+    <div>
+      <div class="landing-kicker">TU COMPAÑERO INTELIGENTE PARA EL ENARM</div>
+      <h1>No estudies más.<br><span>Estudia mejor.</span></h1>
+      <p class="landing-lead">NOURA | ENARM transforma tus respuestas en un mapa de estudio: descubre qué dominas, identifica qué necesitas reforzar y conoce qué te conviene estudiar hoy.</p>
+      <div class="landing-cta"><button class="btn" type="button" data-landing-auth="signup">Comenzar ahora →</button><a class="btn secondary" href="#landingFeatures" style="text-decoration:none;display:inline-flex;align-items:center">Conocer la plataforma</a></div>
+      <div class="landing-equation">CONOCIMIENTO <b>+</b> CONFIANZA <b>+</b> DISCIPLINA <b>=</b> RESULTADOS</div>
+    </div>
+    <div class="landing-visual" aria-label="Vista ilustrativa del método de estudio NOURA">
+      <div class="landing-study-card">
+        <div class="landing-study-brand">NOURA | ENARM<small>ESTRATEGIA PERSONALIZADA DE ESTUDIO</small></div>
+        <div class="landing-study-title">Tu preparación,<br><span>con dirección.</span></div>
+        <div class="landing-study-sub">Convierte cada respuesta en información útil para tu siguiente sesión.</div>
+        <div class="landing-progress"><span></span></div><div style="display:flex;justify-content:space-between;font-size:10px;color:#81796d"><span>Tu mapa de estudio</span><strong>Progreso continuo</strong></div>
+        <div class="landing-mini-stats"><div><strong>01</strong><small>Identifica</small></div><div><strong>02</strong><small>Prioriza</small></div><div><strong>03</strong><small>Mejora</small></div></div>
+      </div>
+    </div>
+  </section>
+  <section id="landingFeatures" class="landing-section white"><div class="landing-container">
+    <div class="landing-section-head"><div class="landing-kicker">UNA PREPARACIÓN MÁS INTELIGENTE</div><h2>Todo conectado con tu forma de estudiar.</h2><p>Herramientas que trabajan juntas para que sepas dónde estás, qué necesitas reforzar y cómo avanzar.</p></div>
+    <div class="landing-features">
+      <article class="landing-feature"><div class="feature-number">01</div><h3>Simuladores ENARM</h3><p>Practica con preguntas y casos clínicos. Analiza tus respuestas y aprende de cada error.</p></article>
+      <article class="landing-feature"><div class="feature-number">02</div><h3>Diagnóstico de progreso</h3><p>Visualiza tu rendimiento por especialidad y detecta tus áreas de oportunidad.</p></article>
+      <article class="landing-feature"><div class="feature-number">03</div><h3>Repaso inteligente</h3><p>Regresa a tus respuestas y temas pendientes para convertirlos en prioridades concretas.</p></article>
+      <article class="landing-feature"><div class="feature-number">04</div><h3>Flashcards</h3><p>Organiza el repaso por especialidad y refuerza los conceptos que necesitas recordar.</p></article>
+      <article class="landing-feature"><div class="feature-number">05</div><h3>Tutor con IA</h3><p>Resuelve dudas, profundiza en temas y transforma tus errores en oportunidades de aprendizaje.</p></article>
+      <article class="landing-feature"><div class="feature-number">06</div><h3>Materiales de estudio</h3><p>Crea y guarda recursos para estudiar con una biblioteca organizada en un solo lugar.</p></article>
+    </div>
+  </div></section>
+  <section id="landingHow" class="landing-section"><div class="landing-container">
+    <div class="landing-section-head"><div class="landing-kicker">TU MÉTODO, TU RITMO</div><h2>Empieza con un plan que se adapte a ti.</h2><p>NOURA no parte de una rutina genérica. Primero conoce tu disponibilidad y tus objetivos para ayudarte a organizar tu preparación.</p></div>
+    <div class="landing-steps"><article class="landing-step"><div class="landing-kicker">PASO 01</div><strong>Configura tu preparación</strong><p>Define tu fecha de examen, especialidad de interés, tiempo disponible y meta diaria.</p></article><article class="landing-step"><div class="landing-kicker">PASO 02</div><strong>Estudia con intención</strong><p>Utiliza simuladores, materiales, flashcards y tutoría para trabajar tus prioridades.</p></article><article class="landing-step"><div class="landing-kicker">PASO 03</div><strong>Mide tu avance</strong><p>Revisa tus resultados y ajusta tu plan conforme evoluciona tu desempeño.</p></article></div>
+  </div></section>
+  <section id="landingPlans" class="landing-section white"><div class="landing-container"><div class="landing-section-head"><div class="landing-kicker">TU PREPARACIÓN COMIENZA AQUÍ</div><h2>Una herramienta para estudiar mejor.</h2><p>Conoce NOURA | ENARM y construye una preparación con estrategia.</p></div>
+    <div class="landing-plan"><div class="landing-kicker">PLAN DE LANZAMIENTO</div><div class="price">$99 <small>MXN / mes</small></div><ul><li>Acceso a herramientas de preparación</li><li>Simuladores y seguimiento de progreso</li><li>Flashcards y materiales de estudio</li><li>Herramientas de apoyo con IA</li></ul><button class="btn" type="button" data-landing-auth="signup" style="width:100%">Comenzar ahora →</button><p class="mini" style="margin:13px 0 0">Si tienes un código promocional, podrás ingresarlo al crear tu cuenta.</p></div>
+  </div></section>
+  <section class="landing-final"><div class="landing-kicker">NOURA | ENARM</div><h2>No estudies más. Estudia mejor.</h2><p>Conocimiento para avanzar. Confianza para decidir. Disciplina para alcanzar tus resultados.</p><button class="btn" type="button" data-landing-auth="signup" style="margin-top:24px">Comenzar mi preparación →</button></section>
+</main>
+<footer class="landing-footer">NOURA | ENARM · CONOCIMIENTO + CONFIANZA + DISCIPLINA = RESULTADOS</footer>
+</div>
+
 <div id="authView" class="auth">
   <div class="auth-card">
+    <button type="button" id="authBackLanding">← Volver a NOURA</button>
     <div class="brand">NOURA | ENARM<small>CONOCIMIENTO <span class="brand-symbol">+</span> CONFIANZA <span class="brand-symbol">+</span> DISCIPLINA <span class="brand-symbol">=</span> RESULTADOS</small></div>
     <h1 id="authTitle">Bienvenid@ de vuelta</h1><p id="authSubtitle">Entra para continuar tu preparación.</p>
     <form id="authForm">
@@ -1017,7 +1097,11 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeMobileMenu();
 });
-$('switchBtn').onclick=()=>{isSignup=!isSignup;$('authTitle').textContent=isSignup?'Crea tu cuenta':'Bienvenid@ de vuelta';$('authSubtitle').textContent=isSignup?'Empieza a construir tu historial ENARM.':'Entra para continuar tu preparación.';$('nameField').classList.toggle('hidden',!isSignup);$('promoField').classList.toggle('hidden',!isSignup);$('name').required=isSignup;$('authBtn').textContent=isSignup?'Crear cuenta':'Iniciar sesión';$('switchText').textContent=isSignup?'¿Ya tienes cuenta?':'¿Primera vez en NOURA | ENARM?';$('switchBtn').textContent=isSignup?'Iniciar sesión':'Crear cuenta'};
+function setAuthMode(signup){isSignup=!!signup;$('authTitle').textContent=isSignup?'Crea tu cuenta':'Bienvenid@ de vuelta';$('authSubtitle').textContent=isSignup?'Empieza a construir tu historial ENARM.':'Entra para continuar tu preparación.';$('nameField').classList.toggle('hidden',!isSignup);$('promoField').classList.toggle('hidden',!isSignup);$('name').required=isSignup;$('authBtn').textContent=isSignup?'Crear cuenta':'Iniciar sesión';$('switchText').textContent=isSignup?'¿Ya tienes cuenta?':'¿Primera vez en NOURA | ENARM?';$('switchBtn').textContent=isSignup?'Iniciar sesión':'Crear cuenta'}
+function openNouraAuth(mode='login'){setAuthMode(mode==='signup');$('landingView').classList.add('hidden');$('authView').classList.remove('hidden');$('appView').classList.add('hidden');$('authView').scrollIntoView({behavior:'smooth',block:'start'})}
+document.querySelectorAll('[data-landing-auth]').forEach(b=>b.addEventListener('click',()=>openNouraAuth(b.dataset.landingAuth)));
+$('authBackLanding').onclick=()=>{$('authView').classList.add('hidden');$('landingView').classList.remove('hidden');setAuthMode(false);window.scrollTo({top:0,behavior:'smooth'})};
+$('switchBtn').onclick=()=>setAuthMode(!isSignup);
 $('authForm').addEventListener('submit',async e=>{e.preventDefault();const email=$('email').value.trim(),password=$('password').value,name=$('name').value.trim(),promo=$('promoCode')?.value.trim()||'';if(isSignup){if(promo)sessionStorage.setItem('noura_pending_promo',promo);const {data,error}=await db.auth.signUp({email,password,options:{data:{full_name:name},emailRedirectTo:window.location.origin+window.location.pathname}});if(error){sessionStorage.removeItem('noura_pending_promo');return toast(error.message)}if(!data.session)toast('Revisa tu correo para confirmar la cuenta. Tu código se aplicará al iniciar sesión.');else await boot()}else{const {error}=await db.auth.signInWithPassword({email,password});if(error)return toast(error.message);await boot()}});
 $('logout').onclick=async()=>{await db.auth.signOut();location.reload()};
 let bootInProgress=false;
@@ -1028,8 +1112,9 @@ async function boot(){
     const {data:{user},error}=await db.auth.getUser();
     if(error)console.warn('No se pudo recuperar la sesión:',error);
     document.body.classList.add('auth-ready');
-    if(!user){currentUser=null;isNouraAdmin=false;$('authView').classList.remove('hidden');$('appView').classList.add('hidden');$('onboardingView').classList.add('hidden');return}
+    if(!user){currentUser=null;isNouraAdmin=false;$('landingView').classList.remove('hidden');$('authView').classList.add('hidden');$('appView').classList.add('hidden');$('onboardingView').classList.add('hidden');return}
     currentUser=user;
+    $('landingView').classList.add('hidden');
     $('authView').classList.add('hidden');
     $('userPill').textContent=user.user_metadata?.full_name||user.email;
     await checkNouraAdmin();
