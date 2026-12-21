@@ -948,6 +948,18 @@ z-index: 20;
   </div>
 </div>
 
+<div id="subscriptionGate" class="auth hidden">
+  <div class="auth-card">
+    <div class="brand">NOURA | ENARM<small>CONOCIMIENTO <span class="brand-symbol">+</span> CONFIANZA <span class="brand-symbol">+</span> DISCIPLINA <span class="brand-symbol">=</span> RESULTADOS</small></div>
+    <h1>Activa tu acceso.</h1>
+    <p>Tu registro está listo, pero el acceso a los simuladores, flashcards y demás herramientas se habilita únicamente cuando Mercado Pago confirma tu suscripción o cuando canjeas un código vigente de acceso gratuito proporcionado por NOURA.</p>
+    <button class="btn" id="subscribeNoura" type="button" style="width:100%;margin-top:12px">Continuar a Mercado Pago · $99 MXN / mes</button>
+    <div class="field" style="margin-top:22px"><label for="gatePromoCode">¿Tienes un código de acceso gratuito?</label><input id="gatePromoCode" autocomplete="off" placeholder="Escribe tu código"></div>
+    <button class="btn secondary" id="applyGatePromo" type="button" style="width:100%">Validar código</button>
+    <p class="mini" style="margin-top:14px">Los códigos de descuento o de invitado no activan el acceso completo. El código debe haber sido emitido para acceso gratuito o beca.</p>
+    <button class="btn ghost" id="gateLogout" type="button" style="width:100%;margin-top:12px">Salir de mi cuenta</button>
+  </div>
+</div>
 
 <div id="onboardingView" class="onboarding-backdrop hidden">
   <div class="onboarding-shell">
@@ -1541,12 +1553,12 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeMobileMenu();
 });
 function setAuthMode(signup){isSignup=!!signup;$('authTitle').textContent=isSignup?'Crea tu cuenta':'Bienvenid@ de vuelta';$('authSubtitle').textContent=isSignup?'Empieza a construir tu historial ENARM.':'Entra para continuar tu preparación.';$('nameField').classList.toggle('hidden',!isSignup);$('promoField').classList.toggle('hidden',!isSignup);$('name').required=isSignup;$('authBtn').textContent=isSignup?'Crear cuenta':'Iniciar sesión';$('switchText').textContent=isSignup?'¿Ya tienes cuenta?':'¿Primera vez en NOURA | ENARM?';$('switchBtn').textContent=isSignup?'Iniciar sesión':'Crear cuenta'}
-function openNouraAuth(mode='login'){setAuthMode(mode==='signup');$('landingView').classList.add('hidden');$('authView').classList.remove('hidden');$('appView').classList.add('hidden');$('authView').scrollIntoView({behavior:'smooth',block:'start'})}
+function openNouraAuth(mode='login'){setAuthMode(mode==='signup');$('landingView').classList.add('hidden');$('subscriptionGate').classList.add('hidden');$('authView').classList.remove('hidden');$('appView').classList.add('hidden');$('authView').scrollIntoView({behavior:'smooth',block:'start'})}
 document.querySelectorAll('[data-landing-auth]').forEach(b=>b.addEventListener('click',()=>openNouraAuth(b.dataset.landingAuth)));
 $('authBackLanding').onclick=()=>{$('authView').classList.add('hidden');$('landingView').classList.remove('hidden');setAuthMode(false);window.scrollTo({top:0,behavior:'smooth'})};
 $('switchBtn').onclick=()=>setAuthMode(!isSignup);
-$('authForm').addEventListener('submit',async e=>{e.preventDefault();const email=$('email').value.trim(),password=$('password').value,name=$('name').value.trim(),promo=$('promoCode')?.value.trim()||'';if(isSignup){if(promo)sessionStorage.setItem('noura_pending_promo',promo);const {data,error}=await db.auth.signUp({email,password,options:{data:{full_name:name},emailRedirectTo:window.location.origin+window.location.pathname}});if(error){sessionStorage.removeItem('noura_pending_promo');return toast(error.message)}if(!data.session)toast('Revisa tu correo para confirmar la cuenta. Tu código se aplicará al iniciar sesión.');else await boot()}else{const {error}=await db.auth.signInWithPassword({email,password});if(error)return toast(error.message);await boot()}});
-$('logout').onclick=async()=>{await db.auth.signOut();location.reload()};
+$('authForm').addEventListener('submit',async e=>{e.preventDefault();const email=$('email').value.trim(),password=$('password').value,name=$('name').value.trim(),promo=$('promoCode')?.value.trim()||'';if(isSignup){localStorage.setItem('noura_checkout_after_signup','1');if(promo)localStorage.setItem('noura_pending_promo',promo);const {data,error}=await db.auth.signUp({email,password,options:{data:{full_name:name},emailRedirectTo:window.location.origin+window.location.pathname}});if(error){localStorage.removeItem('noura_pending_promo');localStorage.removeItem('noura_checkout_after_signup');return toast(error.message)}if(!data.session)toast('Confirma tu correo para continuar. Después de iniciar sesión, NOURA validará tu código o te llevará a Mercado Pago.');else await boot()}else{const {error}=await db.auth.signInWithPassword({email,password});if(error)return toast(error.message);await boot()}});
+$('logout').onclick=async()=>{localStorage.removeItem('noura_pending_promo');localStorage.removeItem('noura_checkout_after_signup');await db.auth.signOut();location.reload()};
 let bootInProgress=false;
 async function boot(){
   if(bootInProgress)return;
@@ -1555,30 +1567,59 @@ async function boot(){
     const {data:{user},error}=await db.auth.getUser();
     if(error)console.warn('No se pudo recuperar la sesión:',error);
     document.body.classList.add('auth-ready');
-    if(!user){currentUser=null;isNouraAdmin=false;$('landingView').classList.remove('hidden');$('authView').classList.add('hidden');$('appView').classList.add('hidden');$('onboardingView').classList.add('hidden');return}
+    if(!user){
+      currentUser=null;isNouraAdmin=false;
+      $('landingView').classList.remove('hidden');$('authView').classList.add('hidden');
+      $('subscriptionGate').classList.add('hidden');$('appView').classList.add('hidden');$('onboardingView').classList.add('hidden');
+      return;
+    }
     currentUser=user;
-    $('landingView').classList.add('hidden');
-    $('authView').classList.add('hidden');
+    $('landingView').classList.add('hidden');$('authView').classList.add('hidden');
     $('userPill').textContent=user.user_metadata?.full_name||user.email;
     await checkNouraAdmin();
-    await loadProfile();
     await refreshNouraAccess();
-    await applyPendingPromoCode();
-    if(!profile.onboarding_completed){$('appView').classList.add('hidden');$('onboardingView').classList.remove('hidden');startOnboarding();}
-    else{$('onboardingView').classList.add('hidden');$('appView').classList.remove('hidden');await loadDashboard();}
+    const promoResult=await applyPendingPromoCode();
+    const canEnterNoura=isNouraAdmin||hasNouraFullAccess();
+    if(!canEnterNoura){
+      showSubscriptionGate();
+      const shouldCheckout=localStorage.getItem('noura_checkout_after_signup')==='1';
+      // If coupon validation failed due to a network/server error, leave the code
+      // available for retry instead of redirecting away immediately.
+      if(shouldCheckout&&promoResult!==null){
+        localStorage.removeItem('noura_checkout_after_signup');
+        await startNouraCheckout($('subscribeNoura'));
+      }
+      return;
+    }
+    localStorage.removeItem('noura_checkout_after_signup');
+    await enterNouraWorkspace();
   } finally {bootInProgress=false;document.body.classList.add('auth-ready');}
 }
 let nouraAccess={access_type:'guest',status:'active',full_access:false,guest_questions_remaining:3,guest_flashcards_remaining:3};
+function hasNouraFullAccess(){
+  return !!(nouraAccess&&nouraAccess.status==='active'&&nouraAccess.full_access===true&&['paid','free_access','scholarship','admin'].includes(nouraAccess.access_type));
+}
+function showSubscriptionGate(){
+  $('landingView').classList.add('hidden');$('authView').classList.add('hidden');
+  $('appView').classList.add('hidden');$('onboardingView').classList.add('hidden');
+  $('subscriptionGate').classList.remove('hidden');
+  const pending=localStorage.getItem('noura_pending_promo')||'';
+  if(pending&&!$('gatePromoCode').value)$('gatePromoCode').value=pending;
+}
+async function enterNouraWorkspace(){
+  $('subscriptionGate').classList.add('hidden');
+  await loadProfile();
+  if(!profile.onboarding_completed){$('appView').classList.add('hidden');$('onboardingView').classList.remove('hidden');startOnboarding();}
+  else{$('onboardingView').classList.add('hidden');$('appView').classList.remove('hidden');await loadDashboard();}
+}
 async function refreshNouraAccess(){
-  if(!currentUser)return;
+  if(!currentUser)return null;
   const {data,error}=await db.rpc('noura_my_access');
-  if(error){console.error('No se pudo consultar el acceso NOURA:',error);return;}
+  if(error){console.error('No se pudo consultar el acceso NOURA:',error);return null;}
   nouraAccess=data||nouraAccess;
-  const box=$('accessNotice');if(!box)return;
-  if(nouraAccess.access_type==='admin'||(nouraAccess.full_access&&nouraAccess.access_type!=='guest')){box.classList.add('hidden');return;}
-  box.classList.remove('hidden');
-  const expired=nouraAccess.status!=='active';
-  box.innerHTML=(expired?'<strong>Tu periodo de acceso gratuito terminó.</strong><p>Tu cuenta, personalización, historial y progreso permanecen guardados. Activa tu suscripción para continuar.</p>':`<strong>Tu acceso de prueba está activo.</strong><p>Puedes utilizar los simuladores y las flashcards sin límites durante la vigencia de tu acceso.</p><p class="mini">Al terminar tu periodo de acceso, podrás suscribirte sin perder tu historial ni tu progreso.</p>`)+`<div class="fc-admin-actions" style="margin-top:14px;flex-wrap:wrap"><button class="btn" id="subscribeNoura" type="button">Suscribirme por $99 MXN / mes</button><input id="accountPromoCode" placeholder="Tengo un código promocional" aria-label="Código promocional" style="max-width:260px"><button class="btn secondary" id="applyAccountPromo" type="button">Aplicar código</button></div><p class="mini" style="margin-top:9px">El acceso de suscripción se activa después de confirmar el pago.</p>`;
+  const box=$('accessNotice');
+  if(box)box.classList.add('hidden');
+  return nouraAccess;
 }
 async function startNouraCheckout(button){
   if(!currentUser){toast('Inicia sesión para continuar con tu suscripción.');return;}
@@ -1598,14 +1639,34 @@ async function startNouraCheckout(button){
     if(button)button.disabled=false;
   }
 }
-async function redeemAccountPromo(code,button){if(!code)return toast('Escribe tu código promocional.');if(button)button.disabled=true;const {data,error}=await db.rpc('noura_redeem_promo',{p_code:code});if(button)button.disabled=false;if(error)return toast('No se pudo aplicar: '+error.message);if(!data?.ok)return toast(data?.message||'Código no válido.');toast(data.benefit_type==='discount'?'Descuento registrado para tu cuenta. Se aplicará al checkout cuando se habiliten los pagos.':'Beneficio aplicado correctamente ✦');await refreshNouraAccess();}
-document.addEventListener('click',async e=>{if(e.target?.id==='subscribeNoura')await startNouraCheckout(e.target);if(e.target?.id==='applyAccountPromo')await redeemAccountPromo($('accountPromoCode')?.value.trim(),e.target);if(e.target?.id==='applyProfilePromo')await redeemAccountPromo($('profilePromoCode')?.value.trim(),e.target);});
-async function applyPendingPromoCode(){
-  const code=sessionStorage.getItem('noura_pending_promo');if(!code||!currentUser)return;
+async function redeemAccountPromo(code,button){
+  if(!code)return toast('Escribe tu código promocional.');
+  if(button)button.disabled=true;
   const {data,error}=await db.rpc('noura_redeem_promo',{p_code:code});
-  if(error){console.error('Error aplicando código:',error);toast('No se pudo aplicar el código: '+error.message);return;}
-  if(data?.ok){sessionStorage.removeItem('noura_pending_promo');toast('Código aplicado correctamente ✦');await refreshNouraAccess();}
-  else{sessionStorage.removeItem('noura_pending_promo');toast(data?.message||'No fue posible aplicar el código.');}
+  if(button)button.disabled=false;
+  if(error)return toast('No se pudo validar el código: '+error.message);
+  if(!data?.ok)return toast(data?.message||'Código no válido.');
+  if(!['free_access','scholarship'].includes(data.benefit_type)){
+    await refreshNouraAccess();
+    return toast('El código es válido, pero no otorga acceso gratuito completo. Necesitas un código de acceso gratuito o una suscripción.');
+  }
+  await refreshNouraAccess();
+  if(!hasNouraFullAccess())return toast('El código fue registrado, pero NOURA aún no confirma el acceso. Inténtalo de nuevo.');
+  localStorage.removeItem('noura_pending_promo');localStorage.removeItem('noura_checkout_after_signup');
+  toast('Acceso gratuito activado. ¡Bienvenida a NOURA! ✦');
+  if(!$('subscriptionGate').classList.contains('hidden'))await enterNouraWorkspace();
+}
+document.addEventListener('click',async e=>{if(e.target?.id==='subscribeNoura')await startNouraCheckout(e.target);if(e.target?.id==='applyGatePromo')await redeemAccountPromo($('gatePromoCode')?.value.trim(),e.target);if(e.target?.id==='applyAccountPromo')await redeemAccountPromo($('accountPromoCode')?.value.trim(),e.target);if(e.target?.id==='applyProfilePromo')await redeemAccountPromo($('profilePromoCode')?.value.trim(),e.target);if(e.target?.id==='gateLogout'){await db.auth.signOut();localStorage.removeItem('noura_checkout_after_signup');location.reload();}});
+async function applyPendingPromoCode(){
+  const code=localStorage.getItem('noura_pending_promo');
+  if(!code||!currentUser)return false;
+  const {data,error}=await db.rpc('noura_redeem_promo',{p_code:code});
+  if(error){console.error('Error aplicando código:',error);toast('No se pudo validar el código. Puedes volver a intentarlo desde esta pantalla.');return null;}
+  localStorage.removeItem('noura_pending_promo');
+  if(!data?.ok){toast(data?.message||'El código no fue aceptado. Puedes pagar la suscripción o ingresar un código gratuito vigente.');return false;}
+  if(!['free_access','scholarship'].includes(data.benefit_type)){toast('El código no concede acceso gratuito completo. Para ingresar necesitas un código de acceso gratuito o una suscripción.');return false;}
+  await refreshNouraAccess();
+  return hasNouraFullAccess();
 }
 async function consumeGuestFlashcard(id){
   if(isNouraAdmin||nouraAccess.full_access)return {allowed:true};
