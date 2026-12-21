@@ -29,6 +29,19 @@
 .admin-access-badge.no_access{background:#fff6df;color:#855d16}
 .admin-users-empty{padding:24px;text-align:center;color:var(--muted)}
 
+.admin-user-row{cursor:pointer;transition:background .15s ease}
+.admin-user-row:hover{background:#fcf8ef}
+.admin-user-row:focus{outline:2px solid #b89a55;outline-offset:-2px}
+.admin-user-edit-hint{display:block;color:#9a7d42;font-size:10px;font-weight:800;margin-top:5px}
+.admin-user-editor-backdrop{position:fixed;inset:0;z-index:10050;background:rgba(20,17,13,.62);display:none;align-items:center;justify-content:center;padding:16px}
+.admin-user-editor-backdrop.open{display:flex}
+.admin-user-editor-dialog{width:min(650px,100%);max-height:92vh;overflow:auto;background:var(--cream);border:1px solid var(--line);border-radius:22px;padding:22px;box-shadow:0 24px 80px rgba(0,0,0,.28)}
+.admin-user-editor-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.admin-user-editor-actions{display:flex;justify-content:flex-end;gap:9px;flex-wrap:wrap;margin-top:18px}
+.admin-user-editor-note{padding:11px 13px;border-radius:12px;background:#f8f4ec;color:#6b5a3e;font-size:12px;line-height:1.5;margin:12px 0}
+@media(max-width:560px){.admin-user-editor-grid{grid-template-columns:1fr}.admin-user-editor-dialog{padding:16px}}
+
+
 
 @media(max-width:1000px){.hero,.dashboard-grid,.profile-grid,.progress-layout{grid-template-columns:1fr}.feature-grid,.material-grid{grid-template-columns:1fr 1fr}.stats{grid-template-columns:1fr 1fr}.nav{display:none}}
 @media(max-width:650px){.topbar{padding:0 15px}.pill{display:none}.wrap{padding:23px 15px 48px}.hero h1{font-size:41px}.stats,.feature-grid,.material-grid,.choice-grid{grid-template-columns:1fr}.spec-row{grid-template-columns:110px 1fr 42px}.stem{font-size:23px}}
@@ -1376,6 +1389,28 @@ z-index: 20;
     <button class="btn secondary" id="adminRefreshUsers" type="button">↻ Actualizar usuarios</button>
    </div>
    <div id="adminUsersList" class="grid"><div class="admin-section-note">Cargando usuarios de NOURA…</div></div>
+   <div id="adminUserEditor" class="admin-user-editor-backdrop" aria-hidden="true">
+    <section class="admin-user-editor-dialog" role="dialog" aria-modal="true" aria-labelledby="adminUserEditorTitle">
+     <div class="section-head" style="margin-top:0">
+      <div><div class="eyebrow">Administración de cuentas</div><h3 id="adminUserEditorTitle">Gestionar usuario</h3><p id="adminUserEditorIdentity" class="subtle"></p></div>
+      <button class="btn secondary" id="adminUserEditorClose" type="button" aria-label="Cerrar">✕</button>
+     </div>
+     <input id="adminEditUserId" type="hidden">
+     <div class="admin-user-editor-grid">
+      <div class="field"><label for="adminEditAccessType">Tipo de acceso</label><select id="adminEditAccessType"><option value="guest">Invitado</option><option value="free_access">Acceso gratuito</option><option value="scholarship">Beca</option><option value="paid">Suscripción</option></select></div>
+      <div class="field"><label for="adminEditStatus">Estado de la cuenta</label><select id="adminEditStatus"><option value="active">Activo</option><option value="inactive">Inactivo</option><option value="suspended">Suspendido</option></select></div>
+      <div class="field"><label for="adminEditStartsAt">Inicio del acceso</label><input id="adminEditStartsAt" type="datetime-local"></div>
+      <div class="field"><label for="adminEditEndsAt">Vencimiento</label><input id="adminEditEndsAt" type="datetime-local"></div>
+     </div>
+     <div class="admin-user-editor-note">Deja el vencimiento vacío para mantener el acceso indefinido. Si estableces una fecha, NOURA calculará la vigencia con esa fecha. Los cambios se guardarán en Supabase.</div>
+     <p id="adminUserEditorStatus" class="mini" aria-live="polite"></p>
+     <div class="admin-user-editor-actions">
+      <button class="btn secondary" id="adminUserEditorCancel" type="button">Cancelar</button>
+      <button class="btn" id="adminUserEditorSave" type="button">Guardar cambios</button>
+     </div>
+    </section>
+   </div>
+
   </div>
  </div>
 
@@ -2424,8 +2459,8 @@ function renderAdminUsers(){
  <tbody>${users.map(u=>{
   const status=u.effective_status||u.status||'no_access';
   const name=u.preferred_name||u.full_name||'Usuario sin nombre';
-  return `<tr>
-   <td><div class="admin-user-name">${esc(name)}</div><div class="admin-user-email">${esc(u.email||'Sin correo')}</div></td>
+  return `<tr class="admin-user-row" data-admin-edit-user="${esc(u.user_id)}" tabindex="0" role="button" aria-label="Gestionar acceso de ${esc(name)}">
+   <td><div class="admin-user-name">${esc(name)}</div><div class="admin-user-email">${esc(u.email||'Sin correo')}</div><span class="admin-user-edit-hint">Abrir ficha · Gestionar acceso</span></td>
    <td>${esc(formatAdminDate(u.registered_at))}</td>
    <td>${esc(u.access_type||'Sin acceso')}</td>
    <td><span class="admin-access-badge ${esc(status)}">${esc(adminEffectiveStatusLabel(status))}</span></td>
@@ -2434,6 +2469,73 @@ function renderAdminUsers(){
   </tr>`;
  }).join('')}</tbody></table></div>`;
 }
+function toDateTimeLocal(value){
+ if(!value)return '';
+ const d=new Date(value);
+ if(Number.isNaN(d.getTime()))return '';
+ const pad=n=>String(n).padStart(2,'0');
+ return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function openAdminUserEditor(userId){
+ const u=adminUsersCache.find(x=>x.user_id===userId);
+ if(!u)return;
+ $('adminEditUserId').value=u.user_id;
+ $('adminUserEditorIdentity').textContent=`${u.full_name||u.preferred_name||'Usuario'} · ${u.email||'Sin correo'}`;
+ $('adminEditAccessType').value=['guest','free_access','scholarship','paid'].includes(u.access_type)?u.access_type:'guest';
+ $('adminEditStatus').value=['active','inactive','suspended'].includes(u.status)?u.status:'active';
+ $('adminEditStartsAt').value=toDateTimeLocal(u.starts_at);
+ $('adminEditEndsAt').value=toDateTimeLocal(u.ends_at);
+ $('adminUserEditorStatus').textContent='';
+ $('adminUserEditorSave').disabled=false;
+ $('adminUserEditor').classList.add('open');
+ $('adminUserEditor').setAttribute('aria-hidden','false');
+}
+function closeAdminUserEditor(){
+ $('adminUserEditor').classList.remove('open');
+ $('adminUserEditor').setAttribute('aria-hidden','true');
+}
+$('adminUsersList').addEventListener('click',e=>{
+ const row=e.target.closest('[data-admin-edit-user]');
+ if(row)openAdminUserEditor(row.dataset.adminEditUser);
+});
+$('adminUsersList').addEventListener('keydown',e=>{
+ const row=e.target.closest('[data-admin-edit-user]');
+ if(row&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openAdminUserEditor(row.dataset.adminEditUser);}
+});
+$('adminUserEditorClose').addEventListener('click',closeAdminUserEditor);
+$('adminUserEditorCancel').addEventListener('click',closeAdminUserEditor);
+$('adminUserEditor').addEventListener('click',e=>{if(e.target===$('adminUserEditor'))closeAdminUserEditor();});
+$('adminUserEditorSave').addEventListener('click',async()=>{
+ if(!isNouraAdmin)return toast('No tienes permisos de administración.');
+ const userId=$('adminEditUserId').value;
+ const startsRaw=$('adminEditStartsAt').value;
+ const endsRaw=$('adminEditEndsAt').value;
+ const startsAt=startsRaw?new Date(startsRaw).toISOString():null;
+ const endsAt=endsRaw?new Date(endsRaw).toISOString():null;
+ if(startsAt&&endsAt&&new Date(endsAt)<=new Date(startsAt)){
+  $('adminUserEditorStatus').textContent='La fecha de vencimiento debe ser posterior al inicio.';
+  return;
+ }
+ const btn=$('adminUserEditorSave');
+ btn.disabled=true;
+ $('adminUserEditorStatus').textContent='Guardando cambios en Supabase…';
+ const {data,error}=await db.rpc('noura_admin_update_user_access',{
+  p_user_id:userId,
+  p_access_type:$('adminEditAccessType').value,
+  p_status:$('adminEditStatus').value,
+  p_starts_at:startsAt,
+  p_ends_at:endsAt
+ });
+ btn.disabled=false;
+ if(error||data?.success===false){
+  console.error('NOURA: error al actualizar acceso:',error||data);
+  $('adminUserEditorStatus').textContent=error?.message||data?.message||'No se pudieron guardar los cambios.';
+  return;
+ }
+ $('adminUserEditorStatus').textContent='Cambios guardados correctamente.';
+ await loadAdminUsers(true);
+ setTimeout(closeAdminUserEditor,500);
+});
 async function loadAdminUsers(force=false){
  if(!isNouraAdmin){
   $('adminUsersStatus').textContent='Se requiere una cuenta administradora.';
