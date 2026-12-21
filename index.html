@@ -1575,13 +1575,31 @@ async function refreshNouraAccess(){
   if(error){console.error('No se pudo consultar el acceso NOURA:',error);return;}
   nouraAccess=data||nouraAccess;
   const box=$('accessNotice');if(!box)return;
-  if(nouraAccess.access_type==='admin'||nouraAccess.full_access){box.classList.add('hidden');return;}
+  if(nouraAccess.access_type==='admin'||(nouraAccess.full_access&&nouraAccess.access_type!=='guest')){box.classList.add('hidden');return;}
   box.classList.remove('hidden');
   const expired=nouraAccess.status!=='active';
-  box.innerHTML=(expired?'<strong>Tu periodo de acceso gratuito terminó.</strong><p>Tu cuenta, personalización, historial y progreso permanecen guardados. Activa tu suscripción para continuar.</p>':`<strong>Tu acceso de prueba está activo.</strong><p>Puedes utilizar los simuladores y las flashcards sin límites durante la vigencia de tu acceso.</p><p class="mini">Al terminar tu periodo de acceso, podrás suscribirte sin perder tu historial ni tu progreso.</p>`)+`<div class="fc-admin-actions" style="margin-top:10px"><input id="accountPromoCode" placeholder="Tengo un código promocional" aria-label="Código promocional" style="max-width:260px"><button class="btn secondary" id="applyAccountPromo" type="button">Aplicar código</button></div>`;
+  box.innerHTML=(expired?'<strong>Tu periodo de acceso gratuito terminó.</strong><p>Tu cuenta, personalización, historial y progreso permanecen guardados. Activa tu suscripción para continuar.</p>':`<strong>Tu acceso de prueba está activo.</strong><p>Puedes utilizar los simuladores y las flashcards sin límites durante la vigencia de tu acceso.</p><p class="mini">Al terminar tu periodo de acceso, podrás suscribirte sin perder tu historial ni tu progreso.</p>`)+`<div class="fc-admin-actions" style="margin-top:14px;flex-wrap:wrap"><button class="btn" id="subscribeNoura" type="button">Suscribirme por $99 MXN / mes</button><input id="accountPromoCode" placeholder="Tengo un código promocional" aria-label="Código promocional" style="max-width:260px"><button class="btn secondary" id="applyAccountPromo" type="button">Aplicar código</button></div><p class="mini" style="margin-top:9px">El acceso de suscripción se activa después de confirmar el pago.</p>`;
+}
+async function startNouraCheckout(button){
+  if(!currentUser){toast('Inicia sesión para continuar con tu suscripción.');return;}
+  if(button)button.disabled=true;
+  try{
+    const {data,error}=await db.functions.invoke('noura-create-subscription',{body:{}});
+    if(error)throw error;
+    if(!data?.success||!data?.checkout_url)throw new Error(data?.error||'No se recibió el enlace de pago.');
+    const checkoutUrl=new URL(data.checkout_url);
+    if(checkoutUrl.protocol!=='https:'||!/(^|\.)mercadopago\.(com|com\.mx)$/.test(checkoutUrl.hostname)){
+      throw new Error('Mercado Pago devolvió un enlace de checkout no válido.');
+    }
+    window.location.assign(checkoutUrl.toString());
+  }catch(error){
+    console.error('No se pudo iniciar el checkout de NOURA:',error);
+    toast(error?.message||'No se pudo iniciar el pago. Inténtalo de nuevo.');
+    if(button)button.disabled=false;
+  }
 }
 async function redeemAccountPromo(code,button){if(!code)return toast('Escribe tu código promocional.');if(button)button.disabled=true;const {data,error}=await db.rpc('noura_redeem_promo',{p_code:code});if(button)button.disabled=false;if(error)return toast('No se pudo aplicar: '+error.message);if(!data?.ok)return toast(data?.message||'Código no válido.');toast(data.benefit_type==='discount'?'Descuento registrado para tu cuenta. Se aplicará al checkout cuando se habiliten los pagos.':'Beneficio aplicado correctamente ✦');await refreshNouraAccess();}
-document.addEventListener('click',async e=>{if(e.target?.id==='applyAccountPromo')await redeemAccountPromo($('accountPromoCode')?.value.trim(),e.target);if(e.target?.id==='applyProfilePromo')await redeemAccountPromo($('profilePromoCode')?.value.trim(),e.target);});
+document.addEventListener('click',async e=>{if(e.target?.id==='subscribeNoura')await startNouraCheckout(e.target);if(e.target?.id==='applyAccountPromo')await redeemAccountPromo($('accountPromoCode')?.value.trim(),e.target);if(e.target?.id==='applyProfilePromo')await redeemAccountPromo($('profilePromoCode')?.value.trim(),e.target);});
 async function applyPendingPromoCode(){
   const code=sessionStorage.getItem('noura_pending_promo');if(!code||!currentUser)return;
   const {data,error}=await db.rpc('noura_redeem_promo',{p_code:code});
