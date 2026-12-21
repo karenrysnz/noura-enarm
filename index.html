@@ -15,6 +15,21 @@
 .admin-section-nav button.active{background:#191713;color:#fff;border-color:#191713}
 .admin-section-note{border:1px solid #eadfc9;background:#fcf8ef;border-radius:14px;padding:13px 15px;color:#6b5a3e;font-size:13px;line-height:1.5;margin:12px 0}
 
+.admin-users-toolbar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:16px 0}
+.admin-users-table-wrap{width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:15px;background:#fff}
+.admin-users-table{width:100%;border-collapse:collapse;min-width:760px;font-size:12px}
+.admin-users-table th,.admin-users-table td{padding:12px 13px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.admin-users-table th{background:#f8f4ec;color:#625b50;font-size:10px;text-transform:uppercase;letter-spacing:.08em}
+.admin-users-table tr:last-child td{border-bottom:0}
+.admin-user-name{font-weight:850;color:var(--ink);font-size:13px}
+.admin-user-email{color:var(--muted);margin-top:4px;overflow-wrap:anywhere}
+.admin-access-badge{display:inline-flex;padding:5px 9px;border-radius:999px;font-size:10px;font-weight:900;white-space:nowrap}
+.admin-access-badge.active{background:#eaf7ef;color:#176044}
+.admin-access-badge.expired,.admin-access-badge.inactive{background:#fff0f0;color:#9b3030}
+.admin-access-badge.no_access{background:#fff6df;color:#855d16}
+.admin-users-empty{padding:24px;text-align:center;color:var(--muted)}
+
+
 @media(max-width:1000px){.hero,.dashboard-grid,.profile-grid,.progress-layout{grid-template-columns:1fr}.feature-grid,.material-grid{grid-template-columns:1fr 1fr}.stats{grid-template-columns:1fr 1fr}.nav{display:none}}
 @media(max-width:650px){.topbar{padding:0 15px}.pill{display:none}.wrap{padding:23px 15px 48px}.hero h1{font-size:41px}.stats,.feature-grid,.material-grid,.choice-grid{grid-template-columns:1fr}.spec-row{grid-template-columns:110px 1fr 42px}.stem{font-size:23px}}
 
@@ -1356,7 +1371,11 @@ z-index: 20;
     <button class="fc-tab" data-admin-filter="guest" type="button">Invitados / Acceso gratuito</button>
    </div>
    <div class="field"><label for="adminStatusFilter">Estado</label><select id="adminStatusFilter"><option value="">Todos</option><option value="active">Activo</option><option value="expired">Vencido</option><option value="suspended">Suspendido</option></select></div>
-   <div id="adminUsersList" class="grid"><div class="admin-section-note">Esta sección es únicamente visual por ahora. La consulta de usuarios, cambios de acceso y pagos se conectarán en la etapa comercial.</div></div>
+   <div class="admin-users-toolbar">
+    <span id="adminUsersStatus" class="mini" aria-live="polite">Los usuarios se cargarán desde Supabase.</span>
+    <button class="btn secondary" id="adminRefreshUsers" type="button">↻ Actualizar usuarios</button>
+   </div>
+   <div id="adminUsersList" class="grid"><div class="admin-section-note">Cargando usuarios de NOURA…</div></div>
   </div>
  </div>
 
@@ -1454,7 +1473,7 @@ let todayCourseItems=[],pendingCalendarPreview=null;
 const TONES=['Claro y directo','Amable y motivador','Exigente tipo tutor','Breve y al grano'];
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2800)}
 function esc(s){return String(s??'').replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\\':'&#92;','"':'&quot;'}[c]))}
-function showView(v){['home','questions','review','materials','flashcards','ai','progress','profile','admin'].forEach(x=>$(x+'View').classList.toggle('hidden',x!==v));document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===v));if(v==='questions')startQuestions();if(v==='review')loadReview();if(v==='materials')loadMaterials();if(v==='flashcards')loadFlashcards();if(v==='progress')renderProgress();if(v==='profile')loadProfileUI();if(v==='admin')renderAdminSections('overview')}
+function showView(v){['home','questions','review','materials','flashcards','ai','progress','profile','admin'].forEach(x=>$(x+'View').classList.toggle('hidden',x!==v));document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===v));if(v==='questions')startQuestions();if(v==='review')loadReview();if(v==='materials')loadMaterials();if(v==='flashcards')loadFlashcards();if(v==='progress')renderProgress();if(v==='profile')loadProfileUI();if(v==='admin'){renderAdminSections('overview');loadAdminUsers(true)}}
 document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.view)));
   // NOURA | ENARM - CONTROL DEL MENU MOVIL
 const menuToggle = $('menuToggle');
@@ -2364,18 +2383,89 @@ function renderFlashcards() {
 }
 
 
-// Administración comercial: prototipo local únicamente. No consulta ni modifica Supabase.
+// Administración de usuarios: lectura en tiempo real desde la RPC protegida de Supabase.
 let adminUserFilter='all';
-let adminDemoCodes=[];
-function renderAdminDemoUsers(){
- const labels={all:'Todos',paid:'Usuarios activos',expired:'Usuarios vencidos',scholarship:'Becas',guest:'Invitados / Acceso gratuito'};
- $('adminUsersList').innerHTML=`<div class="admin-section-note">${labels[adminUserFilter]}: esta vista es demostrativa. La consulta real de cuentas se conectará en la etapa comercial.</div>`;
+let adminUsersCache=[];
+let adminUsersLoaded=false;
+
+function formatAdminDate(value){
+ if(!value)return 'Indefinido';
+ const d=new Date(value);
+ if(Number.isNaN(d.getTime()))return '—';
+ return new Intl.DateTimeFormat('es-MX',{dateStyle:'medium',timeStyle:'short'}).format(d);
+}
+function adminEffectiveStatusLabel(status){
+ return ({active:'Activo',expired:'Vencido',inactive:'Inactivo',suspended:'Suspendido',no_access:'Sin acceso'})[status]||status||'Sin estado';
+}
+function getFilteredAdminUsers(){
+ const status=$('adminStatusFilter')?.value||'';
+ return adminUsersCache.filter(u=>{
+  const type=u.access_type||'';
+  const effective=u.effective_status||u.status||'no_access';
+  if(status && effective!==status)return false;
+  if(adminUserFilter==='all')return true;
+  if(adminUserFilter==='paid')return effective==='active';
+  if(adminUserFilter==='expired')return effective==='expired';
+  if(adminUserFilter==='scholarship')return type==='scholarship';
+  if(adminUserFilter==='guest')return type==='guest'||type==='free_access';
+  return true;
+ });
+}
+function renderAdminUsers(){
+ const host=$('adminUsersList');
+ if(!host)return;
+ const users=getFilteredAdminUsers();
+ if(!users.length){
+  host.innerHTML='<div class="admin-users-empty">No hay usuarios que coincidan con estos filtros.</div>';
+  return;
+ }
+ host.innerHTML=`<div class="admin-users-table-wrap"><table class="admin-users-table">
+ <thead><tr><th>Usuario</th><th>Registro</th><th>Tipo de acceso</th><th>Estado</th><th>Inicio</th><th>Vencimiento</th></tr></thead>
+ <tbody>${users.map(u=>{
+  const status=u.effective_status||u.status||'no_access';
+  const name=u.preferred_name||u.full_name||'Usuario sin nombre';
+  return `<tr>
+   <td><div class="admin-user-name">${esc(name)}</div><div class="admin-user-email">${esc(u.email||'Sin correo')}</div></td>
+   <td>${esc(formatAdminDate(u.registered_at))}</td>
+   <td>${esc(u.access_type||'Sin acceso')}</td>
+   <td><span class="admin-access-badge ${esc(status)}">${esc(adminEffectiveStatusLabel(status))}</span></td>
+   <td>${esc(formatAdminDate(u.starts_at))}</td>
+   <td>${u.ends_at?esc(formatAdminDate(u.ends_at)):'Indefinido'}</td>
+  </tr>`;
+ }).join('')}</tbody></table></div>`;
+}
+async function loadAdminUsers(force=false){
+ if(!isNouraAdmin){
+  $('adminUsersStatus').textContent='Se requiere una cuenta administradora.';
+  return;
+ }
+ if(adminUsersLoaded&&!force){renderAdminUsers();return;}
+ $('adminUsersStatus').textContent='Consultando usuarios en Supabase…';
+ $('adminUsersList').innerHTML='<div class="admin-section-note">Cargando usuarios…</div>';
+ const {data,error}=await db.rpc('noura_admin_list_users');
+ if(error){
+  console.error('NOURA: error al cargar usuarios administrativos:',error);
+  $('adminUsersStatus').textContent='No se pudieron cargar los usuarios: '+(error.message||'Error de Supabase');
+  $('adminUsersList').innerHTML='<div class="admin-section-note">No fue posible consultar los usuarios. Comprueba tu sesión e inténtalo de nuevo.</div>';
+  return;
+ }
+ adminUsersCache=Array.isArray(data?.users)?data.users:[];
+ adminUsersLoaded=true;
+ $('adminTotalUsers').textContent=data?.total_users??adminUsersCache.length;
+ $('adminActiveUsers').textContent=data?.active_users??0;
+ $('adminExpiredUsers').textContent=data?.expired_users??0;
+ $('adminScholarshipUsers').textContent=adminUsersCache.filter(u=>u.access_type==='scholarship').length;
+ $('adminUsersStatus').textContent=`${adminUsersCache.length} usuarios cargados · ${data?.active_users??0} activos`;
+ renderAdminUsers();
 }
 document.querySelectorAll('#adminUserTabs [data-admin-filter]').forEach(b=>b.addEventListener('click',()=>{
  document.querySelectorAll('#adminUserTabs .fc-tab').forEach(x=>x.classList.remove('active'));
- b.classList.add('active');adminUserFilter=b.dataset.adminFilter;renderAdminDemoUsers();
+ b.classList.add('active');
+ adminUserFilter=b.dataset.adminFilter;
+ renderAdminUsers();
 }));
-$('adminStatusFilter').addEventListener('change',()=>renderAdminDemoUsers());
+$('adminStatusFilter').addEventListener('change',renderAdminUsers);
+$('adminRefreshUsers').addEventListener('click',()=>loadAdminUsers(true));
 $('adminPromoType').addEventListener('change',()=>{
  const on=$('adminPromoType').value==='discount';
  $('adminDiscountTypeWrap').classList.toggle('hidden',!on);
@@ -2757,6 +2847,7 @@ function renderAdminSections(section){
  document.querySelectorAll('[data-admin-panel]').forEach(panel=>panel.classList.toggle('hidden',panel.dataset.adminPanel!==section));
  const labels={overview:'Panel general',subscriptions:'Suscripciones y pagos',codes:'Códigos y descuentos',library:'Biblioteca y materiales',simulators:'Biblioteca y materiales · Simuladores'};
  $('adminBreadcrumb').textContent=labels[section];
+ if(section==='subscriptions')loadAdminUsers();
 }
 document.querySelectorAll('[data-admin-open]').forEach(button=>button.addEventListener('click',()=>renderAdminSections(button.dataset.adminOpen)));
 document.querySelectorAll('[data-admin-back]').forEach(button=>button.addEventListener('click',()=>renderAdminSections(button.dataset.adminBackTo||'overview')));
