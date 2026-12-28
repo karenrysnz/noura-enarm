@@ -1603,25 +1603,59 @@ async function verifyNouraPaymentAccess({poll=false}={}){
   const status=$('paymentGateStatus');
   const button=$('paymentGateCheck');
   if(button)button.disabled=true;
-  if(status)status.textContent='Estamos verificando tu suscripción con NOURA…';
+  if(status)status.textContent='Estamos verificando tu pago directamente con Mercado Pago…';
+
   try{
-    const attempts=poll?5:1;
+    // Cada intento consulta la Edge Function segura, que identifica al usuario
+    // mediante su sesión y valida el pago directamente con Mercado Pago.
+    const attempts=poll?3:1;
+
     for(let i=0;i<attempts;i++){
+      const {data,error}=await db.functions.invoke(
+        'noura-verify-my-access',
+        {body:{}}
+      );
+
+      if(error){
+        console.error('Error en noura-verify-my-access:',error);
+        throw error;
+      }
+
+      // Actualizar el estado local desde la RPC de acceso de NOURA.
       await refreshNouraAccess();
-      if(hasNouraPaidAccess()){
-        if(status)status.textContent='¡Acceso confirmado! Vamos a configurar tu preparación.';
+
+      if(data?.active===true || hasNouraPaidAccess()){
+        if(status)status.textContent='¡Pago confirmado! Tu acceso está activo. Estamos preparando tu espacio.';
         await continueAfterNouraAccess();
+
+        // Limpiar los parámetros de retorno del checkout sin recargar la app.
+        if(window.location.search){
+          window.history.replaceState({},document.title,window.location.pathname);
+        }
         return true;
       }
-      if(i<attempts-1)await new Promise(resolve=>setTimeout(resolve,1800));
+
+      if(data?.pending===true){
+        if(status)status.textContent=data.message||'Tu pago todavía está en proceso de confirmación. No necesitas pagar otra vez.';
+      }else if(data?.message){
+        if(status)status.textContent=data.message;
+      }else{
+        if(status)status.textContent='Todavía no pudimos confirmar tu acceso. No necesitas realizar otro pago.';
+      }
+
+      if(i<attempts-1){
+        await new Promise(resolve=>setTimeout(resolve,2500));
+      }
     }
-    if(status)status.textContent='Aún no recibimos la confirmación de Mercado Pago. Si acabas de pagar, espera un momento y vuelve a verificar. No necesitas pagar otra vez.';
+
     return false;
   }catch(error){
     console.error('No se pudo verificar el acceso:',error);
-    if(status)status.textContent='No pudimos consultar tu acceso. Revisa tu conexión e inténtalo de nuevo.';
+    if(status)status.textContent='No pudimos consultar tu pago en este momento. Revisa tu conexión e inténtalo de nuevo. No realices otro pago.';
     return false;
-  }finally{if(button)button.disabled=false;}
+  }finally{
+    if(button)button.disabled=false;
+  }
 }
 async function boot(){
   if(bootInProgress)return;
