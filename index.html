@@ -1394,12 +1394,13 @@ z-index: 20;
  <div id="adminSectionOverview" data-admin-panel="overview">
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:18px">
    <div class="card"><div class="eyebrow">Usuarios registrados</div><h3 id="adminTotalUsers">—</h3></div>
-   <div class="card"><div class="eyebrow">Accesos activos</div><h3 id="adminActiveUsers">—</h3></div>
+   <div class="card"><div class="eyebrow">Suscripciones activas</div><h3 id="adminActiveUsers">—</h3><p class="mini">Usuarios con pago vigente</p></div>
+   <div class="card"><div class="eyebrow">Invitados / Acceso gratuito</div><h3 id="adminFreeAccessUsers">—</h3><p class="mini">Accesos gratuitos autorizados</p></div>
    <div class="card"><div class="eyebrow">Accesos vencidos</div><h3 id="adminExpiredUsers">—</h3></div>
    <div class="card"><div class="eyebrow">Becas</div><h3 id="adminScholarshipUsers">—</h3></div>
   </div>
   <div class="grid admin-home-grid">
-   <button class="card admin-home-card" type="button" data-admin-open="subscriptions"><span class="admin-home-icon">◷</span><strong>Suscripciones y pagos</strong><small>Usuarios activos, vencidos, becas e invitados</small><span class="admin-home-arrow">Abrir sección →</span></button>
+   <button class="card admin-home-card" type="button" data-admin-open="subscriptions"><span class="admin-home-icon">◷</span><strong>Suscripciones y pagos</strong><small>Suscripciones activas, invitados, vencidos, becas y usuarios registrados</small><span class="admin-home-arrow">Abrir sección →</span></button>
    <button class="card admin-home-card" type="button" data-admin-open="codes"><span class="admin-home-icon">◇</span><strong>Códigos y descuentos</strong><small>Invitaciones, becas, accesos y promociones</small><span class="admin-home-arrow">Abrir sección →</span></button>
    <button class="card admin-home-card" type="button" data-admin-open="library"><span class="admin-home-icon">▤</span><strong>Biblioteca y materiales</strong><small>Administra los recursos de estudio de NOURA</small><span class="admin-home-arrow">Abrir sección →</span></button>
   </div>
@@ -2729,13 +2730,16 @@ async function loadAdminUsers(force=false){
  adminUsersCache=Array.isArray(data?.users)?data.users:[];
  adminUsersLoaded=true;
  $('adminTotalUsers').textContent=data?.total_users??adminUsersCache.length;
- const activeAccess=adminUsersCache.filter(u=>['paid','free_access','scholarship','admin'].includes(String(u.access_type||'').toLowerCase())&&adminEffectiveStatus(u)==='active').length;
  const activePaid=adminUsersCache.filter(u=>String(u.access_type||'').toLowerCase()==='paid'&&adminEffectiveStatus(u)==='active').length;
+ const freeAccessCount=adminUsersCache.filter(u=>String(u.access_type||'').toLowerCase()==='free_access'&&adminEffectiveStatus(u)==='active').length;
+ const activeScholarships=adminUsersCache.filter(u=>String(u.access_type||'').toLowerCase()==='scholarship'&&adminEffectiveStatus(u)==='active').length;
  const expiredCount=adminUsersCache.filter(u=>adminEffectiveStatus(u)==='expired').length;
- $('adminActiveUsers').textContent=activeAccess;
+ const authorizedCount=activePaid+freeAccessCount+activeScholarships;
+ $('adminActiveUsers').textContent=activePaid;
+ $('adminFreeAccessUsers').textContent=freeAccessCount;
  $('adminExpiredUsers').textContent=expiredCount;
- $('adminScholarshipUsers').textContent=adminUsersCache.filter(u=>u.access_type==='scholarship'&&adminEffectiveStatus(u)==='active').length;
- $('adminUsersStatus').textContent=`${adminUsersCache.length} usuarios cargados · ${activeAccess} accesos autorizados · ${activePaid} suscripciones activas`;
+ $('adminScholarshipUsers').textContent=activeScholarships;
+ $('adminUsersStatus').textContent=`${adminUsersCache.length} usuarios cargados · ${authorizedCount} accesos autorizados · ${activePaid} suscripciones activas · ${freeAccessCount} accesos gratuitos`;
  renderAdminUsers();
 }
 document.querySelectorAll('#adminUserTabs [data-admin-filter]').forEach(b=>b.addEventListener('click',()=>{
