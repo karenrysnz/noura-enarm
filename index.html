@@ -27,6 +27,9 @@
 .admin-access-badge.active{background:#eaf7ef;color:#176044}
 .admin-access-badge.expired,.admin-access-badge.inactive{background:#fff0f0;color:#9b3030}
 .admin-access-badge.no_access{background:#fff6df;color:#855d16}
+.admin-role-badge{display:inline-flex;margin-top:5px;padding:4px 8px;border-radius:999px;background:#f5eddb;color:#76551e;font-size:10px;font-weight:900}
+.admin-type-label{font-weight:750}
+.admin-registration-label{color:#625b50;font-weight:700}
 .admin-users-empty{padding:24px;text-align:center;color:var(--muted)}
 
 .admin-user-row{cursor:pointer;transition:background .15s ease}
@@ -1410,12 +1413,13 @@ z-index: 20;
    <p class="subtle">Organización de las cuentas y sus modalidades de acceso.</p>
    <div class="fc-tabs" id="adminUserTabs">
     <button class="fc-tab active" data-admin-filter="all" type="button">Todos</button>
-    <button class="fc-tab" data-admin-filter="paid" type="button">Usuarios activos</button>
-    <button class="fc-tab" data-admin-filter="expired" type="button">Usuarios vencidos</button>
+    <button class="fc-tab" data-admin-filter="paid" type="button">Suscripciones activas</button>
+    <button class="fc-tab" data-admin-filter="expired" type="button">Vencidos</button>
     <button class="fc-tab" data-admin-filter="scholarship" type="button">Becas</button>
     <button class="fc-tab" data-admin-filter="guest" type="button">Invitados / Acceso gratuito</button>
+    <button class="fc-tab" data-admin-filter="no_access" type="button">Sin acceso</button>
    </div>
-   <div class="field"><label for="adminStatusFilter">Estado</label><select id="adminStatusFilter"><option value="">Todos</option><option value="active">Activo</option><option value="expired">Vencido</option><option value="suspended">Suspendido</option></select></div>
+   <div class="field"><label for="adminStatusFilter">Estado</label><select id="adminStatusFilter"><option value="">Todos</option><option value="active">Activo</option><option value="expired">Vencido</option><option value="suspended">Suspendido</option><option value="no_access">Sin acceso</option></select></div>
    <div class="admin-users-toolbar">
     <span id="adminUsersStatus" class="mini" aria-live="polite">Los usuarios se cargarán desde Supabase.</span>
     <button class="btn secondary" id="adminRefreshUsers" type="button">↻ Actualizar usuarios</button>
@@ -2576,20 +2580,36 @@ function formatAdminDate(value){
  if(Number.isNaN(d.getTime()))return '—';
  return new Intl.DateTimeFormat('es-MX',{dateStyle:'medium',timeStyle:'short'}).format(d);
 }
-function adminEffectiveStatusLabel(status){
+function adminIsKarenAdmin(u){return String(u?.email||'').trim().toLowerCase()==='karenrysnz@gmail.com';}
+function adminEffectiveStatus(u){
+ const type=String(u?.access_type||'').toLowerCase();
+ const raw=String(u?.effective_status||u?.status||'no_access').toLowerCase();
+ if(type==='guest')return 'no_access';
+ if(raw==='active'&&type==='paid'&&u?.ends_at&&new Date(u.ends_at)<=new Date())return 'expired';
+ return raw;
+}
+function adminEffectiveStatusLabel(status,u){
+ if(adminIsKarenAdmin(u))return 'Administradora';
+ if(String(u?.access_type||'').toLowerCase()==='free_access')return 'Acceso gratuito';
  return ({active:'Activo',expired:'Vencido',inactive:'Inactivo',suspended:'Suspendido',no_access:'Sin acceso'})[status]||status||'Sin estado';
+}
+function adminAccessTypeLabel(u){
+ const type=String(u?.access_type||'').toLowerCase();
+ if(adminIsKarenAdmin(u))return 'Acceso gratuito';
+ return ({paid:'Suscripción',free_access:'Acceso gratuito',guest:'Invitado',scholarship:'Beca'})[type]||'Sin acceso';
 }
 function getFilteredAdminUsers(){
  const status=$('adminStatusFilter')?.value||'';
  return adminUsersCache.filter(u=>{
-  const type=u.access_type||'';
-  const effective=u.effective_status||u.status||'no_access';
+  const type=String(u.access_type||'').toLowerCase();
+  const effective=adminEffectiveStatus(u);
   if(status && effective!==status)return false;
   if(adminUserFilter==='all')return true;
-  if(adminUserFilter==='paid')return effective==='active';
+  if(adminUserFilter==='paid')return type==='paid'&&effective==='active';
   if(adminUserFilter==='expired')return effective==='expired';
   if(adminUserFilter==='scholarship')return type==='scholarship';
-  if(adminUserFilter==='guest')return type==='guest'||type==='free_access';
+  if(adminUserFilter==='guest')return type==='free_access'||type==='guest';
+  if(adminUserFilter==='no_access')return effective==='no_access'||effective==='inactive'||effective==='suspended';
   return true;
  });
 }
@@ -2604,13 +2624,15 @@ function renderAdminUsers(){
  host.innerHTML=`<div class="admin-users-table-wrap"><table class="admin-users-table">
  <thead><tr><th>Usuario</th><th>Registro</th><th>Tipo de acceso</th><th>Estado</th><th>Inicio</th><th>Vencimiento</th></tr></thead>
  <tbody>${users.map(u=>{
-  const status=u.effective_status||u.status||'no_access';
+  const status=adminEffectiveStatus(u);
   const name=u.preferred_name||u.full_name||'Usuario sin nombre';
+  const isAdmin=adminIsKarenAdmin(u);
+  const registration=u.registration_completed===false||u.onboarding_completed===false?'Registro incompleto':'Registro completado';
   return `<tr class="admin-user-row" data-admin-edit-user="${esc(u.user_id)}" tabindex="0" role="button" aria-label="Gestionar acceso de ${esc(name)}">
-   <td><div class="admin-user-name">${esc(name)}</div><div class="admin-user-email">${esc(u.email||'Sin correo')}</div><span class="admin-user-edit-hint">Abrir ficha · Gestionar acceso</span></td>
-   <td>${esc(formatAdminDate(u.registered_at))}</td>
-   <td>${esc(u.access_type||'Sin acceso')}</td>
-   <td><span class="admin-access-badge ${esc(status)}">${esc(adminEffectiveStatusLabel(status))}</span></td>
+   <td><div class="admin-user-name">${esc(name)}</div><div class="admin-user-email">${esc(u.email||'Sin correo')}</div>${isAdmin?'<span class="admin-role-badge">Administradora</span>':''}<span class="admin-user-edit-hint">Abrir ficha · Gestionar acceso</span></td>
+   <td><span class="admin-registration-label">${esc(registration)}</span><div class="mini">${esc(formatAdminDate(u.registered_at))}</div></td>
+   <td><span class="admin-type-label">${esc(adminAccessTypeLabel(u))}</span></td>
+   <td><span class="admin-access-badge ${esc(status)}">${esc(adminEffectiveStatusLabel(status,u))}</span></td>
    <td>${esc(formatAdminDate(u.starts_at))}</td>
    <td>${u.ends_at?esc(formatAdminDate(u.ends_at)):'Indefinido'}</td>
   </tr>`;
@@ -2701,10 +2723,12 @@ async function loadAdminUsers(force=false){
  adminUsersCache=Array.isArray(data?.users)?data.users:[];
  adminUsersLoaded=true;
  $('adminTotalUsers').textContent=data?.total_users??adminUsersCache.length;
- $('adminActiveUsers').textContent=data?.active_users??0;
- $('adminExpiredUsers').textContent=data?.expired_users??0;
+ const activePaid=adminUsersCache.filter(u=>String(u.access_type||'').toLowerCase()==='paid'&&adminEffectiveStatus(u)==='active').length;
+ const expiredCount=adminUsersCache.filter(u=>adminEffectiveStatus(u)==='expired').length;
+ $('adminActiveUsers').textContent=activePaid;
+ $('adminExpiredUsers').textContent=expiredCount;
  $('adminScholarshipUsers').textContent=adminUsersCache.filter(u=>u.access_type==='scholarship').length;
- $('adminUsersStatus').textContent=`${adminUsersCache.length} usuarios cargados · ${data?.active_users??0} activos`;
+ $('adminUsersStatus').textContent=`${adminUsersCache.length} usuarios cargados · ${activePaid} suscripciones activas`;
  renderAdminUsers();
 }
 document.querySelectorAll('#adminUserTabs [data-admin-filter]').forEach(b=>b.addEventListener('click',()=>{
