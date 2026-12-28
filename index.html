@@ -1417,7 +1417,8 @@ z-index: 20;
     <button class="fc-tab" data-admin-filter="expired" type="button">Vencidos</button>
     <button class="fc-tab" data-admin-filter="scholarship" type="button">Becas</button>
     <button class="fc-tab" data-admin-filter="guest" type="button">Invitados / Acceso gratuito</button>
-    <button class="fc-tab" data-admin-filter="no_access" type="button">Sin acceso</button>
+    <button class="fc-tab" data-admin-filter="registered" type="button">Usuarios registrados</button>
+    <button class="fc-tab" data-admin-filter="admins" type="button">Administradoras</button>
    </div>
    <div class="field"><label for="adminStatusFilter">Estado</label><select id="adminStatusFilter"><option value="">Todos</option><option value="active">Activo</option><option value="expired">Vencido</option><option value="suspended">Suspendido</option><option value="no_access">Sin acceso</option></select></div>
    <div class="admin-users-toolbar">
@@ -2584,19 +2585,23 @@ function adminIsKarenAdmin(u){return String(u?.email||'').trim().toLowerCase()==
 function adminEffectiveStatus(u){
  const type=String(u?.access_type||'').toLowerCase();
  const raw=String(u?.effective_status||u?.status||'no_access').toLowerCase();
+ // Guest es una cuenta registrada, pero no una suscripción ni un acceso gratuito permanente.
  if(type==='guest')return 'no_access';
- if(raw==='active'&&type==='paid'&&u?.ends_at&&new Date(u.ends_at)<=new Date())return 'expired';
+ if(raw==='active'&&u?.ends_at&&new Date(u.ends_at)<=new Date())return 'expired';
+ if(!['paid','free_access','scholarship','admin'].includes(type))return 'no_access';
  return raw;
 }
 function adminEffectiveStatusLabel(status,u){
  if(adminIsKarenAdmin(u))return 'Administradora';
  if(String(u?.access_type||'').toLowerCase()==='free_access')return 'Acceso gratuito';
+ if(String(u?.access_type||'').toLowerCase()==='guest')return 'Sin acceso';
  return ({active:'Activo',expired:'Vencido',inactive:'Inactivo',suspended:'Suspendido',no_access:'Sin acceso'})[status]||status||'Sin estado';
 }
 function adminAccessTypeLabel(u){
  const type=String(u?.access_type||'').toLowerCase();
  if(adminIsKarenAdmin(u))return 'Acceso gratuito';
- return ({paid:'Suscripción',free_access:'Acceso gratuito',guest:'Invitado',scholarship:'Beca'})[type]||'Sin acceso';
+ if(type==='guest')return 'Sin suscripción';
+ return ({paid:'Suscripción',free_access:'Acceso gratuito',scholarship:'Beca'})[type]||'Sin acceso';
 }
 function getFilteredAdminUsers(){
  const status=$('adminStatusFilter')?.value||'';
@@ -2607,9 +2612,10 @@ function getFilteredAdminUsers(){
   if(adminUserFilter==='all')return true;
   if(adminUserFilter==='paid')return type==='paid'&&effective==='active';
   if(adminUserFilter==='expired')return effective==='expired';
-  if(adminUserFilter==='scholarship')return type==='scholarship';
-  if(adminUserFilter==='guest')return type==='free_access'||type==='guest';
-  if(adminUserFilter==='no_access')return effective==='no_access'||effective==='inactive'||effective==='suspended';
+  if(adminUserFilter==='scholarship')return type==='scholarship'&&effective==='active';
+  if(adminUserFilter==='guest')return type==='free_access'&&effective==='active';
+  if(adminUserFilter==='registered')return !adminIsKarenAdmin(u)&&type!=='free_access'&&type!=='scholarship'&&!(type==='paid'&&effective==='active');
+  if(adminUserFilter==='admins')return adminIsKarenAdmin(u);
   return true;
  });
 }
@@ -2723,12 +2729,13 @@ async function loadAdminUsers(force=false){
  adminUsersCache=Array.isArray(data?.users)?data.users:[];
  adminUsersLoaded=true;
  $('adminTotalUsers').textContent=data?.total_users??adminUsersCache.length;
+ const activeAccess=adminUsersCache.filter(u=>['paid','free_access','scholarship','admin'].includes(String(u.access_type||'').toLowerCase())&&adminEffectiveStatus(u)==='active').length;
  const activePaid=adminUsersCache.filter(u=>String(u.access_type||'').toLowerCase()==='paid'&&adminEffectiveStatus(u)==='active').length;
  const expiredCount=adminUsersCache.filter(u=>adminEffectiveStatus(u)==='expired').length;
- $('adminActiveUsers').textContent=activePaid;
+ $('adminActiveUsers').textContent=activeAccess;
  $('adminExpiredUsers').textContent=expiredCount;
- $('adminScholarshipUsers').textContent=adminUsersCache.filter(u=>u.access_type==='scholarship').length;
- $('adminUsersStatus').textContent=`${adminUsersCache.length} usuarios cargados · ${activePaid} suscripciones activas`;
+ $('adminScholarshipUsers').textContent=adminUsersCache.filter(u=>u.access_type==='scholarship'&&adminEffectiveStatus(u)==='active').length;
+ $('adminUsersStatus').textContent=`${adminUsersCache.length} usuarios cargados · ${activeAccess} accesos autorizados · ${activePaid} suscripciones activas`;
  renderAdminUsers();
 }
 document.querySelectorAll('#adminUserTabs [data-admin-filter]').forEach(b=>b.addEventListener('click',()=>{
