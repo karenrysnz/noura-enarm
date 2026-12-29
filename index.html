@@ -1617,7 +1617,7 @@ function openNouraAuth(mode='login'){setAuthMode(mode==='signup');$('landingView
 document.querySelectorAll('[data-landing-auth]').forEach(b=>b.addEventListener('click',()=>openNouraAuth(b.dataset.landingAuth)));
 $('authBackLanding').onclick=()=>{$('authView').classList.add('hidden');$('landingView').classList.remove('hidden');setAuthMode(false);window.scrollTo({top:0,behavior:'smooth'})};
 $('switchBtn').onclick=()=>setAuthMode(!isSignup);
-$('authForm').addEventListener('submit',async e=>{e.preventDefault();const email=$('email').value.trim(),password=$('password').value,name=$('name').value.trim(),promo=$('promoCode')?.value.trim()||'';if(isSignup){if(promo)sessionStorage.setItem('noura_pending_promo',promo);const {data,error}=await db.auth.signUp({email,password,options:{data:{full_name:name},emailRedirectTo:window.location.origin+window.location.pathname}});if(error){sessionStorage.removeItem('noura_pending_promo');return toast(error.message)}if(!data.session)toast('Revisa tu correo para confirmar la cuenta. Tu código se aplicará al iniciar sesión.');else await boot()}else{const {error}=await db.auth.signInWithPassword({email,password});if(error)return toast(error.message);await boot()}});
+$('authForm').addEventListener('submit',async e=>{e.preventDefault();const email=$('email').value.trim(),password=$('password').value,name=$('name').value.trim(),promo=$('promoCode')?.value.trim()||'';if(isSignup){if(promo)sessionStorage.setItem('noura_pending_promo',promo);const signupMetadata={full_name:name};if(promo.toUpperCase()==='TEVEODELOTROLADO')signupMetadata.noura_pending_promo='TEVEODELOTROLADO';const {data,error}=await db.auth.signUp({email,password,options:{data:signupMetadata,emailRedirectTo:window.location.origin+window.location.pathname}});if(error){sessionStorage.removeItem('noura_pending_promo');return toast(error.message)}if(!data.session)toast('Revisa tu correo para confirmar la cuenta. Tu código se aplicará al iniciar sesión.');else await boot()}else{const {error}=await db.auth.signInWithPassword({email,password});if(error)return toast(error.message);await boot()}});
 $('logout').onclick=async()=>{await db.auth.signOut();location.reload()};
 let bootInProgress=false;
 let nouraAccess={access_type:'guest',status:'active',full_access:false,guest_questions_remaining:3,guest_flashcards_remaining:3};
@@ -1770,11 +1770,23 @@ $('paymentGateApplyPromo').addEventListener('click',async e=>{
 });
 $('paymentGateLogout').addEventListener('click',async()=>{await db.auth.signOut();location.reload();});
 async function applyPendingPromoCode(){
-  const code=sessionStorage.getItem('noura_pending_promo');if(!code||!currentUser)return;
+  if(!currentUser)return;
+  const storedCode=sessionStorage.getItem('noura_pending_promo');
+  const metadataCode=currentUser.user_metadata?.noura_pending_promo||'';
+  const code=storedCode||(String(metadataCode).toUpperCase()==='TEVEODELOTROLADO'?'TEVEODELOTROLADO':'');
+  if(!code)return;
   const {data,error}=await db.rpc('noura_redeem_promo',{p_code:code});
   if(error){console.error('Error aplicando código:',error);toast('No se pudo aplicar el código: '+error.message);return;}
-  if(data?.ok){sessionStorage.removeItem('noura_pending_promo');toast('Código aplicado correctamente ✦');await refreshNouraAccess();}
-  else{sessionStorage.removeItem('noura_pending_promo');toast(data?.message||'No fue posible aplicar el código.');}
+  if(data?.ok){
+    sessionStorage.removeItem('noura_pending_promo');
+    if(metadataCode){const {error:metadataError}=await db.auth.updateUser({data:{noura_pending_promo:null}});if(metadataError)console.warn('No se pudo limpiar el código promocional del perfil:',metadataError);}
+    toast('Código aplicado correctamente ✦');
+    await refreshNouraAccess();
+  }else{
+    sessionStorage.removeItem('noura_pending_promo');
+    if(metadataCode){const {error:metadataError}=await db.auth.updateUser({data:{noura_pending_promo:null}});if(metadataError)console.warn('No se pudo limpiar el código promocional del perfil:',metadataError);}
+    toast(data?.message||'No fue posible aplicar el código.');
+  }
 }
 async function consumeGuestFlashcard(id){
   if(isNouraAdmin||nouraAccess.full_access)return {allowed:true};
