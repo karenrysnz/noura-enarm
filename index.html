@@ -738,6 +738,19 @@ z-index: 20;
   .gallery-lightbox-image{max-width:98vw;max-height:88vh;border-width:3px}
   .difference-shot-button img{aspect-ratio:16/10}
 }
+
+.admin-user-summary-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:18px 0 16px}
+.admin-user-summary-card{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:104px;padding:16px 18px;border:1px solid var(--line,#e6dfd2);border-radius:20px;background:var(--surface,#fffdf9);color:var(--ink,#171717);text-align:left;cursor:pointer;transition:border-color .18s,box-shadow .18s,transform .18s}
+.admin-user-summary-card:hover{border-color:#c69b45;box-shadow:0 5px 18px rgba(70,48,10,.08);transform:translateY(-1px)}
+.admin-user-summary-card.active{border:2px solid #b88a2c;background:#fbf7ed}
+.admin-user-summary-card .summary-label{font-weight:650;font-size:14px;line-height:1.25}
+.admin-user-summary-card strong{font-family:Georgia,serif;font-size:34px;line-height:1}
+.admin-user-secondary-tabs{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 18px}
+.admin-user-summary-card[data-admin-filter="active"] strong{color:#24734a}
+.admin-user-summary-card[data-admin-filter="expired"] strong{color:#b64b3d}
+.admin-user-summary-card[data-admin-filter="scholarship"] strong{color:#76518a}
+@media(max-width:900px){.admin-user-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.admin-user-summary-grid{grid-template-columns:1fr 1fr}.admin-user-summary-card{min-height:84px;padding:12px}.admin-user-summary-card .summary-label{font-size:12px}.admin-user-summary-card strong{font-size:28px}}
 </style>
 </head>
 <body>
@@ -1430,12 +1443,14 @@ z-index: 20;
   <div class="card">
    <h3 class="title" style="font-size:24px">Suscripciones y pagos</h3>
    <p class="subtle">Organización de las cuentas y sus modalidades de acceso.</p>
-   <div class="fc-tabs" id="adminUserTabs">
-    <button class="fc-tab active" data-admin-filter="all" type="button">Todos</button>
-    <button class="fc-tab" data-admin-filter="paid" type="button">Suscripciones activas</button>
-    <button class="fc-tab" data-admin-filter="expired" type="button">Vencidos</button>
-    <button class="fc-tab" data-admin-filter="scholarship" type="button">Becas</button>
-    <button class="fc-tab" data-admin-filter="guest" type="button">Invitados / Acceso gratuito</button>
+   <div class="admin-user-summary-grid" id="adminUserSummary">
+    <button class="admin-user-summary-card active" data-admin-filter="all" type="button"><span class="summary-label">Total de usuarios</span><strong id="adminSummaryTotal">—</strong></button>
+    <button class="admin-user-summary-card" data-admin-filter="active" type="button"><span class="summary-label">Usuarios activos</span><strong id="adminSummaryActive">—</strong></button>
+    <button class="admin-user-summary-card" data-admin-filter="expired" type="button"><span class="summary-label">Usuarios vencidos</span><strong id="adminSummaryExpired">—</strong></button>
+    <button class="admin-user-summary-card" data-admin-filter="scholarship" type="button"><span class="summary-label">Becas</span><strong id="adminSummaryScholarship">—</strong></button>
+    <button class="admin-user-summary-card" data-admin-filter="guest" type="button"><span class="summary-label">Invitados / Acceso gratuito</span><strong id="adminSummaryGuest">—</strong></button>
+   </div>
+   <div class="admin-user-secondary-tabs" id="adminUserTabs">
     <button class="fc-tab" data-admin-filter="registered" type="button">Usuarios registrados</button>
     <button class="fc-tab" data-admin-filter="admins" type="button">Administradores</button>
    </div>
@@ -2674,9 +2689,10 @@ function getFilteredAdminUsers(){
   const effective=adminEffectiveStatus(u);
   if(status && effective!==status)return false;
   if(adminUserFilter==='all')return true;
+  if(adminUserFilter==='active')return effective==='active'&&!adminIsKarenAdmin(u);
   if(adminUserFilter==='paid')return type==='paid'&&effective==='active';
   if(adminUserFilter==='expired')return effective==='expired';
-  if(adminUserFilter==='scholarship')return type==='scholarship'&&effective==='active';
+  if(adminUserFilter==='scholarship')return (type==='scholarship'||adminPromoRedeemedUserIds.has(String(u.user_id)))&&effective==='active';
   if(adminUserFilter==='guest')return type==='free_access'&&effective==='active'&&!adminPromoRedeemedUserIds.has(String(u.user_id));
   if(adminUserFilter==='registered')return !adminIsKarenAdmin(u)&&type!=='free_access'&&type!=='scholarship'&&!(type==='paid'&&effective==='active');
   if(adminUserFilter==='admins')return adminIsKarenAdmin(u);
@@ -2792,37 +2808,40 @@ async function loadAdminUsers(force=false){
  }
  adminUsersCache=Array.isArray(data?.users)?data.users:[];
  adminUsersLoaded=true;
- $('adminTotalUsers').textContent=data?.total_users??adminUsersCache.length;
- const activePaid=adminUsersCache.filter(u=>String(u.access_type||'').toLowerCase()==='paid'&&adminEffectiveStatus(u)==='active').length;
- const freeAccessCount=adminUsersCache.filter(u=>String(u.access_type||'').toLowerCase()==='free_access'&&adminEffectiveStatus(u)==='active').length;
- const activeScholarships=adminUsersCache.filter(u=>String(u.access_type||'').toLowerCase()==='scholarship'&&adminEffectiveStatus(u)==='active').length;
- const expiredCount=adminUsersCache.filter(u=>adminEffectiveStatus(u)==='expired').length;
- const authorizedCount=activePaid+freeAccessCount+activeScholarships;
- $('adminActiveUsers').textContent=activePaid;
- $('adminFreeAccessUsers').textContent=freeAccessCount;
+ await loadAdminPromoRedeemedUserIds(true);
+ const total=adminUsersCache.filter(u=>!adminIsKarenAdmin(u)).length;
+ const activeCount=adminUsersCache.filter(u=>!adminIsKarenAdmin(u)&&adminEffectiveStatus(u)==='active').length;
+ const expiredCount=adminUsersCache.filter(u=>!adminIsKarenAdmin(u)&&adminEffectiveStatus(u)==='expired').length;
+ const scholarshipCount=adminUsersCache.filter(u=>!adminIsKarenAdmin(u)&&(String(u.access_type||'').toLowerCase()==='scholarship'||adminPromoRedeemedUserIds.has(String(u.user_id)))&&adminEffectiveStatus(u)==='active').length;
+ const guestCount=adminUsersCache.filter(u=>!adminIsKarenAdmin(u)&&String(u.access_type||'').toLowerCase()==='free_access'&&adminEffectiveStatus(u)==='active'&&!adminPromoRedeemedUserIds.has(String(u.user_id))).length;
+ $('adminTotalUsers').textContent=data?.total_users??total;
+ $('adminActiveUsers').textContent=activeCount;
+ $('adminFreeAccessUsers').textContent=guestCount;
  $('adminExpiredUsers').textContent=expiredCount;
- $('adminScholarshipUsers').textContent=activeScholarships;
- $('adminUsersStatus').textContent=`${adminUsersCache.length} usuarios cargados · ${authorizedCount} accesos autorizados · ${activePaid} suscripciones activas · ${freeAccessCount} accesos gratuitos`;
+ $('adminScholarshipUsers').textContent=scholarshipCount;
+ $('adminSummaryTotal').textContent=total;
+ $('adminSummaryActive').textContent=activeCount;
+ $('adminSummaryExpired').textContent=expiredCount;
+ $('adminSummaryScholarship').textContent=scholarshipCount;
+ $('adminSummaryGuest').textContent=guestCount;
+ $('adminUsersStatus').textContent=`${total} usuarios cargados · ${activeCount} activos · ${expiredCount} vencidos · ${scholarshipCount} becas · ${guestCount} invitados`;
  renderAdminUsers();
 }
-document.querySelectorAll('#adminUserTabs [data-admin-filter]').forEach(b=>b.addEventListener('click',async()=>{
- document.querySelectorAll('#adminUserTabs .fc-tab').forEach(x=>x.classList.remove('active'));
- b.classList.add('active');
- adminUserFilter=b.dataset.adminFilter;
+async function selectAdminUserFilter(button){
+ document.querySelectorAll('#adminUserSummary [data-admin-filter]').forEach(x=>x.classList.toggle('active',x===button));
+ document.querySelectorAll('#adminUserTabs [data-admin-filter]').forEach(x=>x.classList.toggle('active',x===button));
+ adminUserFilter=button.dataset.adminFilter;
  const showingScholarships=adminUserFilter==='scholarship';
  $('adminScholarshipCodesPanel').classList.toggle('hidden',!showingScholarships);
  $('adminRegularUsersPanel').classList.toggle('hidden',showingScholarships);
  if(showingScholarships){
   $('adminScholarshipCodesList').innerHTML='<div class="admin-section-note">Consultando códigos de beca…</div>';
   await loadAdminPromoCodes();
- }else if(adminUserFilter==='guest'){
-  $('adminUsersStatus').textContent='Separando accesos gratuitos de usuarios con códigos promocionales…';
-  await loadAdminPromoRedeemedUserIds(true);
-  renderAdminUsers();
  }else{
   renderAdminUsers();
  }
-}));
+}
+document.querySelectorAll('#adminUserSummary [data-admin-filter],#adminUserTabs [data-admin-filter]').forEach(button=>button.addEventListener('click',()=>selectAdminUserFilter(button)));
 $('adminStatusFilter').addEventListener('change',renderAdminUsers);
 $('adminRefreshUsers').addEventListener('click',()=>loadAdminUsers(true));
 $('adminRefreshScholarshipCodes').addEventListener('click',()=>loadAdminPromoCodes());
