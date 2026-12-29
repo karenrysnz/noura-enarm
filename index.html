@@ -2867,12 +2867,21 @@ $('adminRefreshPromos').addEventListener('click',()=>loadAdminPromoCodes());
 function closeAdminPromoUsers(){ $('adminPromoUsersPanel').classList.remove('is-open'); document.body.style.overflow=''; }
 $('adminClosePromoUsers').addEventListener('click',closeAdminPromoUsers);
 $('adminPromoUsersContent').addEventListener('click',e=>{
- const manage=e.target.closest('[data-promo-manage-user]');
- if(!manage)return;
- const userId=manage.dataset.promoManageUser;
+ const row=e.target.closest('[data-promo-admin-edit-user]');
+ if(!row)return;
+ const userId=row.dataset.promoAdminEditUser;
  if(!userId)return;
  closeAdminPromoUsers();
  openAdminUserEditor(userId);
+});
+$('adminPromoUsersContent').addEventListener('keydown',e=>{
+ const row=e.target.closest('[data-promo-admin-edit-user]');
+ if(row&&(e.key==='Enter'||e.key===' ')){
+  e.preventDefault();
+  const userId=row.dataset.promoAdminEditUser;
+  closeAdminPromoUsers();
+  openAdminUserEditor(userId);
+ }
 });
 $('adminPromoUsersPanel').addEventListener('click',e=>{if(e.target===$('adminPromoUsersPanel'))closeAdminPromoUsers();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('adminPromoUsersPanel').classList.contains('is-open'))closeAdminPromoUsers();});
@@ -2897,17 +2906,26 @@ async function showAdminPromoUsers(promo,button){
   if(!users.length){
    content.innerHTML='<div class="admin-section-note">Todavía no hay usuarios que hayan canjeado este código.</div>';
   }else{
-   content.innerHTML=`<div class="admin-promo-users-grid">${users.map(u=>{
-    const displayName=u.preferred_name||u.full_name||'Nombre no disponible';
+   const promoAdminUsers=users.map(u=>{
     const email=String(u.email||'').trim();
     const adminUser=adminUsersCache.find(x=>(u.user_id&&String(x.user_id)===String(u.user_id))||(email&&String(x.email||'').trim().toLowerCase()===email.toLowerCase()));
-    const date=u.redeemed_at?new Date(u.redeemed_at).toLocaleString('es-MX',{dateStyle:'medium',timeStyle:'short'}):'Fecha no disponible';
-    const accessType=adminUser?adminAccessTypeLabel(adminUser):'No disponible';
-    const accessStatus=adminUser?adminEffectiveStatusLabel(adminEffectiveStatus(adminUser),adminUser):'No disponible';
-    const starts=adminUser?formatAdminDate(adminUser.starts_at):'—';
-    const ends=adminUser?formatAdminDate(adminUser.ends_at):'—';
-    return `<article class="card" style="padding:14px"><strong>${esc(displayName)}</strong><p class="mini" style="margin:6px 0">${esc(email||'Correo no disponible')}</p><p class="mini" style="margin:0 0 7px">Canjeado: ${esc(date)}</p><div class="mini" style="display:grid;grid-template-columns:1fr 1fr;gap:5px 12px;margin:10px 0"><span>Tipo: <strong>${esc(accessType)}</strong></span><span>Estado: <strong>${esc(accessStatus)}</strong></span><span>Inicio: ${esc(starts)}</span><span>Vencimiento: ${esc(ends)}</span></div><button class="btn" type="button" data-promo-manage-user="${esc(adminUser?.user_id||u.user_id||'')}" ${adminUser?'':'disabled'}>Gestionar acceso →</button></article>`;
-   }).join('')}</div><p class="mini" style="margin-top:12px">${users.length} usuario(s) encontrado(s).</p>`;
+    return adminUser;
+   }).filter(Boolean);
+   content.innerHTML=`<div class="admin-users-table-wrap"><table class="admin-users-table">
+    <thead><tr><th>Usuario</th><th>Registro</th><th>Tipo de acceso</th><th>Estado</th><th>Inicio</th><th>Vencimiento</th></tr></thead>
+    <tbody>${promoAdminUsers.map(u=>{
+     const status=adminEffectiveStatus(u);
+     const name=u.preferred_name||u.full_name||'Usuario sin nombre';
+     const registration=u.registration_completed===false||u.onboarding_completed===false?'Registro incompleto':'Registro completado';
+     return `<tr class="admin-user-row" data-promo-admin-edit-user="${esc(u.user_id)}" tabindex="0" role="button" aria-label="Gestionar acceso de ${esc(name)}">
+      <td><div class="admin-user-name">${esc(name)}</div><div class="admin-user-email">${esc(u.email||'Sin correo')}</div><span class="admin-user-edit-hint">Abrir ficha · Gestionar acceso</span></td>
+      <td><span class="admin-registration-label">${esc(registration)}</span><div class="mini">${esc(formatAdminDate(u.registered_at))}</div></td>
+      <td><span class="admin-type-label">${esc(adminAccessTypeLabel(u))}</span></td>
+      <td><span class="admin-access-badge ${esc(status)}">${esc(adminEffectiveStatusLabel(status,u))}</span></td>
+      <td>${esc(formatAdminDate(u.starts_at))}</td>
+      <td>${u.ends_at?esc(formatAdminDate(u.ends_at)):'Indefinido'}</td>
+     </tr>`;
+    }).join('')}</tbody></table></div><p class="mini" style="margin-top:12px">${promoAdminUsers.length} usuario(s) encontrado(s).</p>`;
   }
  }catch(error){
   console.error('NOURA: error al consultar usuarios del código:',error);
