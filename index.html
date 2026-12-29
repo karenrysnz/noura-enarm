@@ -1471,6 +1471,20 @@ z-index: 20;
    <p id="adminPromoStatus" class="mini" aria-live="polite">Los códigos se guardarán en tu base de datos.</p>
    <div class="section-head" style="margin-top:18px"><div><h3>Códigos creados</h3><p>Consulta sus usos, vigencia y estado. Puedes desactivar un código sin borrar su historial.</p></div><button class="btn secondary" id="adminRefreshPromos" type="button">Actualizar</button></div>
    <div id="adminPromoList" class="grid"><div class="admin-section-note">Abre esta sección para consultar los códigos guardados.</div></div>
+    <section id="adminPromoUsersPanel" class="card hidden" style="margin-top:16px;border:1px solid var(--line);background:#fff">
+     <div class="section-head" style="margin-top:0;align-items:center">
+      <div><h3 id="adminPromoUsersTitle">Usuarios del código</h3><p id="adminPromoUsersSubtitle">Personas que han canjeado este código.</p></div>
+      <button class="btn secondary" id="adminClosePromoUsers" type="button">Cerrar</button>
+     </div>
+     <div id="adminPromoUsersContent" class="admin-section-note" aria-live="polite">La consulta de usuarios se conectará a Supabase en el siguiente paso.</div>
+    </section>
+    <section id="adminPromoUsersPanel" class="card hidden" style="margin-top:16px;border:1px solid var(--line);background:#fff">
+     <div class="section-head" style="margin-top:0;align-items:center">
+      <div><h3 id="adminPromoUsersTitle">Usuarios del código</h3><p id="adminPromoUsersSubtitle">Personas que han canjeado este código.</p></div>
+      <button class="btn secondary" id="adminClosePromoUsers" type="button">Cerrar</button>
+     </div>
+     <div id="adminPromoUsersContent" class="admin-section-note" aria-live="polite">La consulta de usuarios se conectará a Supabase en el siguiente paso.</div>
+    </section>
   </div>
  </div>
 
@@ -2782,7 +2796,7 @@ function renderAdminPromoCodes(){
    c.benefit_type==='scholarship'?'Acceso indefinido al canjearse':(c.duration_days?`Duración: ${c.duration_days} días`:'Duración: no definida'),
    `Usos: ${c.uses_count||0}${c.max_uses?` / ${c.max_uses}`:' / ilimitados'}`,
    `Vigencia: ${promoDateLabel(c.expires_at)}`].filter(Boolean).join(' · ');
-  return `<article class="card"><div class="fc-admin-actions" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><strong>${esc(c.code)}</strong><span class="admin-access-badge ${active?'active':'inactive'}">${active?'Activo':'Inactivo'}</span></div><p class="mini">${esc(details)}</p><div class="fc-admin-actions"><button class="btn secondary" type="button" data-promo-edit="${esc(c.id)}">Editar</button><button class="btn secondary" type="button" data-promo-toggle="${esc(c.id)}" data-next-active="${active?'false':'true'}">${active?'Desactivar':'Activar'}</button></div></article>`;
+  return `<article class="card"><div class="fc-admin-actions" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><strong>${esc(c.code)}</strong><span class="admin-access-badge ${active?'active':'inactive'}">${active?'Activo':'Inactivo'}</span></div><p class="mini">${esc(details)}</p><div class="fc-admin-actions"><button class="btn" type="button" data-promo-view="${esc(c.id)}">Ver</button><button class="btn secondary" type="button" data-promo-edit="${esc(c.id)}">Editar</button><button class="btn secondary" type="button" data-promo-toggle="${esc(c.id)}" data-next-active="${active?'false':'true'}">${active?'Desactivar':'Activar'}</button></div></article>`;
  }).join('');
 }
 async function loadAdminPromoCodes(){
@@ -2795,7 +2809,19 @@ async function loadAdminPromoCodes(){
 $('adminPromoType').addEventListener('change',syncPromoForm);
 $('adminPromoCode').addEventListener('input',()=>{$('adminPromoCode').value=$('adminPromoCode').value.toUpperCase().replace(/\s+/g,'');});
 $('adminRefreshPromos').addEventListener('click',()=>loadAdminPromoCodes());
+$('adminClosePromoUsers').addEventListener('click',()=>{$('adminPromoUsersPanel').classList.add('hidden');});
 $('adminPromoList').addEventListener('click',async e=>{
+ const view=e.target.closest('[data-promo-view]');
+ if(view){
+  if(!isNouraAdmin)return toast('No tienes permisos de administración.');
+  const promo=adminPromoRows.find(x=>x.id===view.dataset.promoView);if(!promo)return;
+  $('adminPromoUsersTitle').textContent=`Usuarios de ${promo.code}`;
+  $('adminPromoUsersSubtitle').textContent='Detalle de las cuentas que han canjeado este código.';
+  $('adminPromoUsersContent').textContent='La pantalla está preparada. En el siguiente paso conectaremos esta vista con noura_promo_redemptions y profiles para mostrar los usuarios reales y sus controles individuales.';
+  $('adminPromoUsersPanel').classList.remove('hidden');
+  $('adminPromoUsersPanel').scrollIntoView({behavior:'smooth',block:'start'});
+  return;
+ }
  const edit=e.target.closest('[data-promo-edit]');
  if(edit){
   if(!isNouraAdmin)return toast('No tienes permisos de administración.');
@@ -3538,4 +3564,3 @@ db.auth.onAuthStateChange((event,session)=>{
 })();
 </script>
 </body>
-</html>
