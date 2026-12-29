@@ -23,6 +23,9 @@
 .admin-promo-modal-head h2{font:500 29px Georgia,serif;margin:7px 0 5px}
 .admin-promo-modal-head p{margin:0;color:var(--muted);line-height:1.5}
 .admin-promo-users-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.admin-scholarship-intro{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:20px 0 14px;padding:18px;border:1px solid var(--line);border-radius:17px;background:#fcfaf6}
+.admin-scholarship-intro h3{font:500 25px Georgia,serif;margin:5px 0}.admin-scholarship-intro p{color:var(--muted);font-size:13px;margin:0;line-height:1.5}
+.admin-scholarship-code{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}.admin-scholarship-code strong{font-size:16px;letter-spacing:.04em}
 @media(max-width:650px){.admin-promo-modal{padding:9px}.admin-promo-modal-dialog{padding:17px;border-radius:18px;max-height:94vh}.admin-promo-modal-head{align-items:flex-start}.admin-promo-modal-head h2{font-size:23px}.admin-promo-modal-head .btn{padding:9px 11px}.admin-promo-users-grid{grid-template-columns:1fr}}
 
 .admin-users-toolbar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:16px 0}
@@ -1431,12 +1434,18 @@ z-index: 20;
     <button class="fc-tab" data-admin-filter="registered" type="button">Usuarios registrados</button>
     <button class="fc-tab" data-admin-filter="admins" type="button">Administradores</button>
    </div>
+   <section id="adminScholarshipCodesPanel" class="hidden" aria-live="polite">
+    <div class="admin-scholarship-intro"><div><div class="eyebrow">Becas y beneficios</div><h3>Tipos de beca</h3><p>Selecciona un código para consultar las personas que lo han canjeado.</p></div><button class="btn secondary" id="adminRefreshScholarshipCodes" type="button">↻ Actualizar códigos</button></div>
+    <div id="adminScholarshipCodesList" class="grid"><div class="admin-section-note">Consultando códigos promocionales…</div></div>
+   </section>
+   <div id="adminRegularUsersPanel">
    <div class="field"><label for="adminStatusFilter">Estado</label><select id="adminStatusFilter"><option value="">Todos</option><option value="active">Activo</option><option value="expired">Vencido</option><option value="suspended">Suspendido</option><option value="no_access">Sin acceso</option></select></div>
    <div class="admin-users-toolbar">
     <span id="adminUsersStatus" class="mini" aria-live="polite">Los usuarios se cargarán desde Supabase.</span>
     <button class="btn secondary" id="adminRefreshUsers" type="button">↻ Actualizar usuarios</button>
    </div>
    <div id="adminUsersList" class="grid"><div class="admin-section-note">Cargando usuarios de NOURA…</div></div>
+   </div>
    <div id="adminUserEditor" class="admin-user-editor-backdrop" aria-hidden="true">
     <section class="admin-user-editor-dialog" role="dialog" aria-modal="true" aria-labelledby="adminUserEditorTitle">
      <div class="section-head" style="margin-top:0">
@@ -2762,14 +2771,29 @@ async function loadAdminUsers(force=false){
  $('adminUsersStatus').textContent=`${adminUsersCache.length} usuarios cargados · ${authorizedCount} accesos autorizados · ${activePaid} suscripciones activas · ${freeAccessCount} accesos gratuitos`;
  renderAdminUsers();
 }
-document.querySelectorAll('#adminUserTabs [data-admin-filter]').forEach(b=>b.addEventListener('click',()=>{
+document.querySelectorAll('#adminUserTabs [data-admin-filter]').forEach(b=>b.addEventListener('click',async()=>{
  document.querySelectorAll('#adminUserTabs .fc-tab').forEach(x=>x.classList.remove('active'));
  b.classList.add('active');
  adminUserFilter=b.dataset.adminFilter;
- renderAdminUsers();
+ const showingScholarships=adminUserFilter==='scholarship';
+ $('adminScholarshipCodesPanel').classList.toggle('hidden',!showingScholarships);
+ $('adminRegularUsersPanel').classList.toggle('hidden',showingScholarships);
+ if(showingScholarships){
+  $('adminScholarshipCodesList').innerHTML='<div class="admin-section-note">Consultando códigos de beca…</div>';
+  await loadAdminPromoCodes();
+ }else{
+  renderAdminUsers();
+ }
 }));
 $('adminStatusFilter').addEventListener('change',renderAdminUsers);
 $('adminRefreshUsers').addEventListener('click',()=>loadAdminUsers(true));
+$('adminRefreshScholarshipCodes').addEventListener('click',()=>loadAdminPromoCodes());
+$('adminScholarshipCodesList').addEventListener('click',async e=>{
+ const button=e.target.closest('[data-scholarship-code-view]');if(!button)return;
+ if(!isNouraAdmin)return toast('No tienes permisos de administración.');
+ const promo=adminPromoRows.find(x=>x.id===button.dataset.scholarshipCodeView);if(!promo)return;
+ await showAdminPromoUsers(promo,button);
+});
 // ========================= CÓDIGOS PROMOCIONALES · SUPABASE =========================
 const promoBenefitLabels={guest:'Invitado',free_access:'Acceso gratuito',scholarship:'Beca',discount:'Descuento'};
 let adminPromoRows=[],adminPromoEditingId=null;
@@ -2791,6 +2815,19 @@ function syncPromoForm(){
    ?'El descuento se guardará aquí. Su aplicación al pago recurrente se conectará en una etapa posterior; crear el código no modifica cobros.'
    :'La duración es opcional. Si dejas los usos máximos vacíos, el código no tendrá límite de usos.';
 }
+function renderAdminScholarshipCodes(){
+ const host=$('adminScholarshipCodesList');
+ if(!host)return;
+ const codes=adminPromoRows.filter(c=>['free_access','scholarship'].includes(String(c.benefit_type||'').toLowerCase()));
+ if(!codes.length){host.innerHTML='<div class="admin-users-empty">Todavía no hay códigos de beca o acceso gratuito. Puedes crear uno desde Códigos y descuentos.</div>';return;}
+ host.innerHTML=codes.map(c=>{
+  const active=!!c.is_active;
+  const benefit=promoBenefitLabels[c.benefit_type]||'Beca';
+  const duration=c.duration_days?`${c.duration_days} días`:(c.benefit_type==='scholarship'?'Indefinido':'Duración no definida');
+  const uses=`${Number(c.uses_count||0)}${c.max_uses?` / ${c.max_uses}`:' / ilimitados'} canjes`;
+  return `<article class="card"><div class="admin-scholarship-code"><div><div class="eyebrow">${esc(benefit)}</div><strong>${esc(c.code)}</strong><p class="mini">${esc(duration)} · ${esc(uses)} · Vigencia: ${esc(promoDateLabel(c.expires_at))}</p></div><div class="fc-admin-actions"><span class="admin-access-badge ${active?'active':'inactive'}">${active?'Activo':'Inactivo'}</span><button class="btn" type="button" data-scholarship-code-view="${esc(c.id)}">Ver usuarios →</button></div></div></article>`;
+ }).join('');
+}
 function renderAdminPromoCodes(){
  const host=$('adminPromoList');
  if(!adminPromoRows.length){host.innerHTML='<div class="admin-section-note">Todavía no hay códigos guardados.</div>';return;}
@@ -2809,7 +2846,7 @@ async function loadAdminPromoCodes(){
  $('adminPromoList').innerHTML='<div class="admin-section-note">Consultando códigos en Supabase…</div>';
  const {data,error}=await db.from('noura_promo_codes').select('id,code,benefit_type,duration_days,max_uses,uses_count,discount_type,discount_value,expires_at,is_active,created_at').order('created_at',{ascending:false});
  if(error){console.error('NOURA: error al cargar códigos:',error);$('adminPromoList').innerHTML='<div class="admin-section-note">No se pudieron cargar los códigos. Comprueba los permisos RLS e inténtalo de nuevo.</div>';$('adminPromoStatus').textContent=error.message||'Error al consultar códigos.';return;}
- adminPromoRows=Array.isArray(data)?data:[];renderAdminPromoCodes();$('adminPromoStatus').textContent=`${adminPromoRows.length} código(s) consultado(s) desde Supabase.`;
+ adminPromoRows=Array.isArray(data)?data:[];renderAdminPromoCodes();renderAdminScholarshipCodes();$('adminPromoStatus').textContent=`${adminPromoRows.length} código(s) consultado(s) desde Supabase.`;
 }
 $('adminPromoType').addEventListener('change',syncPromoForm);
 $('adminPromoCode').addEventListener('input',()=>{$('adminPromoCode').value=$('adminPromoCode').value.toUpperCase().replace(/\s+/g,'');});
