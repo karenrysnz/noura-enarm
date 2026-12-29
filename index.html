@@ -2793,12 +2793,7 @@ document.querySelectorAll('#adminUserTabs [data-admin-filter]').forEach(b=>b.add
 $('adminStatusFilter').addEventListener('change',renderAdminUsers);
 $('adminRefreshUsers').addEventListener('click',()=>loadAdminUsers(true));
 $('adminRefreshScholarshipCodes').addEventListener('click',()=>loadAdminPromoCodes());
-$('adminScholarshipCodesList').addEventListener('click',async e=>{
- const button=e.target.closest('[data-scholarship-code-view]');if(!button)return;
- if(!isNouraAdmin)return toast('No tienes permisos de administración.');
- const promo=adminPromoRows.find(x=>x.id===button.dataset.scholarshipCodeView);if(!promo)return;
- await showAdminPromoUsers(promo,button);
-});
+// Los botones del catálogo se atienden mediante delegación global después de renderizar la lista.
 // ========================= CÓDIGOS PROMOCIONALES · SUPABASE =========================
 const promoBenefitLabels={guest:'Invitado',free_access:'Acceso gratuito',scholarship:'Beca',discount:'Descuento'};
 let adminPromoRows=[],adminPromoEditingId=null;
@@ -2823,11 +2818,12 @@ function syncPromoForm(){
 function renderAdminScholarshipCodes(){
  const host=$('adminScholarshipCodesList');
  if(!host)return;
- const codes=adminPromoRows.filter(c=>['guest','free_access','scholarship'].includes(String(c.benefit_type||'').toLowerCase()));
+ // Mostrar todos los códigos guardados, incluidos los heredados o de tipo invitación.
+ const codes=adminPromoRows.slice();
  if(!codes.length){host.innerHTML='<div class="admin-users-empty">Todavía no hay códigos de beca o acceso gratuito. Puedes crear uno desde Códigos y descuentos.</div>';return;}
  host.innerHTML=codes.map(c=>{
   const active=!!c.is_active;
-  const benefit=promoBenefitLabels[c.benefit_type]||'Beca';
+  const benefit=promoBenefitLabels[String(c.benefit_type||'').toLowerCase()]||`Código · ${String(c.benefit_type||'beneficio').replace(/_/g,' ')}`;
   const duration=c.duration_days?`${c.duration_days} días`:(c.benefit_type==='scholarship'?'Indefinido':'Duración no definida');
   const uses=`${Number(c.uses_count||0)}${c.max_uses?` / ${c.max_uses}`:' / ilimitados'} canjes`;
   return `<article class="card admin-scholarship-code-card"><div class="admin-scholarship-code"><div><div class="eyebrow">${esc(benefit)}</div><strong>${esc(c.code)}</strong><p class="mini">${esc(duration)} · ${esc(uses)} · Vigencia: ${esc(promoDateLabel(c.expires_at))}</p></div><div class="fc-admin-actions"><span class="admin-access-badge ${active?'active':'inactive'}">${active?'Activo':'Inactivo'}</span><button class="btn" type="button" data-scholarship-code-view="${esc(c.id)}">Ver usuarios →</button></div></div></article>`;
@@ -2868,7 +2864,7 @@ async function showAdminPromoUsers(promo,button){
  panel.classList.add('is-open');
  document.body.style.overflow='hidden';
  content.innerHTML='<div class="admin-section-note">Consultando usuarios en Supabase…</div>';
- if(button)button.disabled=true;
+ if(button){button.disabled=true;button.setAttribute('aria-busy','true');}
  try{
   const {data,error}=await db.rpc('noura_admin_promo_users',{p_code_id:promo.id});
   if(error)throw error;
@@ -2886,8 +2882,17 @@ async function showAdminPromoUsers(promo,button){
   console.error('NOURA: error al consultar usuarios del código:',error);
   content.innerHTML=`<div class="admin-section-note">No se pudieron consultar los usuarios. ${esc(error.message||'Revisa la función SQL y los permisos de administrador.')}</div>`;
  }
- finally{if(button)button.disabled=false;}
+ finally{if(button){button.disabled=false;button.removeAttribute('aria-busy');}}
 }
+document.addEventListener('click',async e=>{
+ const button=e.target.closest('[data-scholarship-code-view]');
+ if(!button)return;
+ e.preventDefault();
+ if(!isNouraAdmin)return toast('No tienes permisos de administración.');
+ const promo=adminPromoRows.find(x=>String(x.id)===String(button.dataset.scholarshipCodeView));
+ if(!promo){toast('No se encontró el código. Pulsa “Actualizar códigos” e inténtalo de nuevo.');return;}
+ await showAdminPromoUsers(promo,button);
+});
 $('adminPromoList').addEventListener('click',async e=>{
  const view=e.target.closest('[data-promo-view]');
  if(view){
