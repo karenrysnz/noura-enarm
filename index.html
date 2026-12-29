@@ -2839,7 +2839,7 @@ function renderAdminPromoCodes(){
    c.benefit_type==='scholarship'?'Acceso indefinido al canjearse':(c.duration_days?`Duración: ${c.duration_days} días`:'Duración: no definida'),
    `Usos: ${c.uses_count||0}${c.max_uses?` / ${c.max_uses}`:' / ilimitados'}`,
    `Vigencia: ${promoDateLabel(c.expires_at)}`].filter(Boolean).join(' · ');
-  return `<article class="card"><div class="fc-admin-actions" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><strong>${esc(c.code)}</strong><span class="admin-access-badge ${active?'active':'inactive'}">${active?'Activo':'Inactivo'}</span></div><p class="mini">${esc(details)}</p><div class="fc-admin-actions"><button class="btn" type="button" data-promo-view="${esc(c.id)}">Ver</button><button class="btn secondary" type="button" data-promo-edit="${esc(c.id)}">Editar</button><button class="btn secondary" type="button" data-promo-toggle="${esc(c.id)}" data-next-active="${active?'false':'true'}">${active?'Desactivar':'Activar'}</button></div></article>`;
+  return `<article class="card"><div class="fc-admin-actions" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><strong>${esc(c.code)}</strong><span class="admin-access-badge ${active?'active':'inactive'}">${active?'Activo':'Inactivo'}</span></div><p class="mini">${esc(details)}</p><div class="fc-admin-actions"><button class="btn" type="button" data-promo-view="${esc(c.id)}">Ver</button><button class="btn secondary" type="button" data-promo-edit="${esc(c.id)}">Editar</button><button class="btn secondary" type="button" data-promo-toggle="${esc(c.id)}" data-next-active="${active?'false':'true'}">${active?'Desactivar':'Activar'}</button><button class="btn secondary" type="button" data-promo-delete="${esc(c.id)}" style="border-color:#c66;color:#a33">Eliminar</button></div></article>`;
  }).join('');
 }
 async function loadAdminPromoCodes(){
@@ -2911,6 +2911,25 @@ $('adminPromoList').addEventListener('click',async e=>{
   $('adminPromoExpiry').value=c.expires_at?new Date(c.expires_at).toISOString().slice(0,10):'';
   syncPromoForm();$('adminCreatePromo').textContent='Guardar cambios';$('adminPromoStatus').textContent=`Editando ${c.code}. Guarda para aplicar los cambios.`;
   $('adminPromoCode').scrollIntoView({behavior:'smooth',block:'center'});return;
+ }
+ const del=e.target.closest('[data-promo-delete]');
+ if(del){
+  if(!isNouraAdmin)return toast('No tienes permisos de administración.');
+  const promo=adminPromoRows.find(x=>x.id===del.dataset.promoDelete);if(!promo)return;
+  if(!confirm(`¿Eliminar el código ${promo.code}? Esta acción solo se permite si nadie lo ha canjeado; el historial de canjes se conserva.`))return;
+  del.disabled=true;
+  try{
+   const {data,error}=await db.rpc('noura_admin_delete_promo_code',{p_code_id:promo.id});
+   if(error)throw error;
+   if(data?.success===false)throw new Error(data.message||'No se pudo eliminar el código.');
+   toast('Código eliminado.');
+   await loadAdminPromoCodes();
+  }catch(error){
+   console.error('NOURA: error al eliminar código:',error);
+   toast('No se pudo eliminar: '+(error.message||'Revisa la función SQL.'));
+   del.disabled=false;
+  }
+  return;
  }
  const b=e.target.closest('[data-promo-toggle]');if(!b)return;
  if(!isNouraAdmin)return toast('No tienes permisos de administración.');
