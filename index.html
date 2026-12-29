@@ -1456,20 +1456,21 @@ z-index: 20;
   <button class="btn secondary admin-back" type="button" data-admin-back>← Volver al panel general</button>
   <div class="card">
    <h3 class="title" style="font-size:24px">Códigos y descuentos</h3>
-   <p class="subtle">Aquí podrás crear invitaciones, becas, accesos gratuitos y descuentos.</p>
+   <p class="subtle">Crea y administra invitaciones, becas, accesos gratuitos y descuentos. Los cambios se guardan en Supabase.</p>
    <div class="fc-admin-grid">
-    <div class="field"><label for="adminPromoCode">Código</label><input id="adminPromoCode" placeholder="BIENVENIDA2026"></div>
+    <div class="field"><label for="adminPromoCode">Código</label><input id="adminPromoCode" maxlength="30" autocomplete="off" placeholder="BIENVENIDA2026"></div>
     <div class="field"><label for="adminPromoType">Beneficio</label><select id="adminPromoType"><option value="guest">Invitado</option><option value="free_access">Acceso gratuito</option><option value="scholarship">Beca</option><option value="discount">Descuento</option></select></div>
-    <div class="field"><label for="adminPromoDays">Duración en días</label><input id="adminPromoDays" type="number" min="1" placeholder="14"></div>
-    <div class="field"><label for="adminPromoMax">Usos máximos</label><input id="adminPromoMax" type="number" min="1" placeholder="100"></div>
+    <div class="field" id="adminPromoDaysWrap"><label for="adminPromoDays">Duración en días</label><input id="adminPromoDays" type="number" min="1" step="1" placeholder="14"></div>
+    <div class="field"><label for="adminPromoMax">Usos máximos</label><input id="adminPromoMax" type="number" min="1" step="1" placeholder="Sin límite"></div>
     <div class="field hidden" id="adminDiscountTypeWrap"><label for="adminDiscountType">Tipo de descuento</label><select id="adminDiscountType"><option value="percentage">Porcentaje</option><option value="fixed">Cantidad fija (MXN)</option></select></div>
-    <div class="field hidden" id="adminDiscountValueWrap"><label for="adminDiscountValue">Valor del descuento</label><input id="adminDiscountValue" type="number" min="0" step="0.01" placeholder="10"></div>
+    <div class="field hidden" id="adminDiscountValueWrap"><label for="adminDiscountValue">Valor del descuento</label><input id="adminDiscountValue" type="number" min="0.01" step="0.01" placeholder="10"></div>
     <div class="field"><label for="adminPromoExpiry">Vigencia hasta</label><input id="adminPromoExpiry" type="date"></div>
    </div>
+   <p id="adminPromoHint" class="admin-section-note">La duración es opcional. Si dejas los usos máximos vacíos, el código no tendrá límite de usos.</p>
    <button class="btn" id="adminCreatePromo" type="button">Crear código</button>
-   <p id="adminPromoStatus" class="mini" aria-live="polite">Los códigos que crees aquí son demostrativos: todavía no activan accesos ni realizan cobros.</p>
-   <div class="section-head" style="margin-top:18px"><div><h3>Códigos creados</h3><p>Consulta sus usos y vigencia cuando se active esta función.</p></div></div>
-   <div id="adminPromoList" class="grid"><div class="admin-section-note">Los códigos creados aparecerán aquí solo durante esta sesión de demostración.</div></div>
+   <p id="adminPromoStatus" class="mini" aria-live="polite">Los códigos se guardarán en tu base de datos.</p>
+   <div class="section-head" style="margin-top:18px"><div><h3>Códigos creados</h3><p>Consulta sus usos, vigencia y estado. Puedes desactivar un código sin borrar su historial.</p></div><button class="btn secondary" id="adminRefreshPromos" type="button">Actualizar</button></div>
+   <div id="adminPromoList" class="grid"><div class="admin-section-note">Abre esta sección para consultar los códigos guardados.</div></div>
   </div>
  </div>
 
@@ -2750,30 +2751,104 @@ document.querySelectorAll('#adminUserTabs [data-admin-filter]').forEach(b=>b.add
 }));
 $('adminStatusFilter').addEventListener('change',renderAdminUsers);
 $('adminRefreshUsers').addEventListener('click',()=>loadAdminUsers(true));
-$('adminPromoType').addEventListener('change',()=>{
- const on=$('adminPromoType').value==='discount';
- $('adminDiscountTypeWrap').classList.toggle('hidden',!on);
- $('adminDiscountValueWrap').classList.toggle('hidden',!on);
-});
-function renderAdminDemoCodes(){
- const host=$('adminPromoList');
- host.innerHTML=adminDemoCodes.length?adminDemoCodes.map((c,i)=>`<article class="card"><div class="fc-admin-actions" style="justify-content:space-between"><strong>${esc(c.code)}</strong><span class="tag">Demostración</span></div><p class="mini">${esc(c.benefit)} · Duración: ${c.days||'—'} días · Usos máximos: ${c.max||'—'} · Vigencia: ${c.expiry||'Sin fecha'}</p><button class="btn secondary" type="button" data-demo-code-remove="${i}">Quitar de la vista</button></article>`).join(''):'<div class="admin-section-note">Todavía no has creado códigos de demostración.</div>';
+// ========================= CÓDIGOS PROMOCIONALES · SUPABASE =========================
+const promoBenefitLabels={guest:'Invitado',free_access:'Acceso gratuito',scholarship:'Beca',discount:'Descuento'};
+let adminPromoRows=[],adminPromoEditingId=null;
+function promoDateLabel(value){
+ if(!value)return 'Sin fecha';
+ const d=new Date(value);return Number.isNaN(d.getTime())?'Fecha no válida':d.toLocaleDateString('es-MX',{year:'numeric',month:'short',day:'numeric'});
 }
-$('adminPromoList').addEventListener('click',e=>{const b=e.target.closest('[data-demo-code-remove]');if(!b)return;adminDemoCodes.splice(Number(b.dataset.demoCodeRemove),1);renderAdminDemoCodes();});
-$('adminCreatePromo').addEventListener('click',()=>{
- const code=$('adminPromoCode').value.trim().toUpperCase();
- const type=$('adminPromoType').value;const days=$('adminPromoDays').value;const max=$('adminPromoMax').value;
- const expiry=$('adminPromoExpiry').value;
- if(!/^[A-Z0-9_-]{4,30}$/.test(code)){ $('adminPromoStatus').textContent='Escribe un código de 4 a 30 caracteres: letras, números, guion o guion bajo.';return; }
- if(adminDemoCodes.some(x=>x.code===code)){ $('adminPromoStatus').textContent='Ese código ya está en la lista de demostración.';return; }
- if(days&&(!Number.isInteger(Number(days))||Number(days)<1)){ $('adminPromoStatus').textContent='La duración debe ser un número entero mayor a cero.';return; }
- if(max&&(!Number.isInteger(Number(max))||Number(max)<1)){ $('adminPromoStatus').textContent='Los usos máximos deben ser un número entero mayor a cero.';return; }
- if(type==='discount'&&(!Number.isFinite(Number($('adminDiscountValue').value))||Number($('adminDiscountValue').value)<=0)){ $('adminPromoStatus').textContent='Indica un valor de descuento mayor a cero.';return; }
- const benefit={guest:'Invitado',free_access:'Acceso gratuito',scholarship:'Beca',discount:'Descuento'}[type];
- adminDemoCodes.unshift({code,benefit,days,max,expiry:expiry?new Date(expiry+'T12:00:00').toLocaleDateString('es-MX'):'',discount:type==='discount'?$('adminDiscountValue').value:''});
- $('adminPromoStatus').textContent=`Código ${code} agregado a la vista de demostración. No está activo para usuarios.`;
- $('adminPromoCode').value='';renderAdminDemoCodes();
+function syncPromoForm(){
+ const type=$('adminPromoType').value;
+ const discount=type==='discount';
+ const scholarship=type==='scholarship';
+ $('adminDiscountTypeWrap').classList.toggle('hidden',!discount);
+ $('adminDiscountValueWrap').classList.toggle('hidden',!discount);
+ $('adminPromoDaysWrap').classList.toggle('hidden',scholarship||discount);
+ $('adminPromoDays').disabled=scholarship||discount;
+ $('adminPromoHint').textContent=scholarship
+  ?'Las becas se configurarán para otorgar acceso indefinido al canjearse. Tú podrás establecer manualmente una fecha de vencimiento desde la administración de cuentas.'
+  :discount
+   ?'El descuento se guardará aquí. Su aplicación al pago recurrente se conectará en una etapa posterior; crear el código no modifica cobros.'
+   :'La duración es opcional. Si dejas los usos máximos vacíos, el código no tendrá límite de usos.';
+}
+function renderAdminPromoCodes(){
+ const host=$('adminPromoList');
+ if(!adminPromoRows.length){host.innerHTML='<div class="admin-section-note">Todavía no hay códigos guardados.</div>';return;}
+ host.innerHTML=adminPromoRows.map(c=>{
+  const active=!!c.is_active;
+  const discount=c.benefit_type==='discount'?(c.discount_type==='percentage'?`${Number(c.discount_value)}%`:`$${Number(c.discount_value).toFixed(2)} MXN`):'';
+  const details=[promoBenefitLabels[c.benefit_type]||c.benefit_type,discount,
+   c.benefit_type==='scholarship'?'Acceso indefinido al canjearse':(c.duration_days?`Duración: ${c.duration_days} días`:'Duración: no definida'),
+   `Usos: ${c.uses_count||0}${c.max_uses?` / ${c.max_uses}`:' / ilimitados'}`,
+   `Vigencia: ${promoDateLabel(c.expires_at)}`].filter(Boolean).join(' · ');
+  return `<article class="card"><div class="fc-admin-actions" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><strong>${esc(c.code)}</strong><span class="admin-access-badge ${active?'active':'inactive'}">${active?'Activo':'Inactivo'}</span></div><p class="mini">${esc(details)}</p><div class="fc-admin-actions"><button class="btn secondary" type="button" data-promo-edit="${esc(c.id)}">Editar</button><button class="btn secondary" type="button" data-promo-toggle="${esc(c.id)}" data-next-active="${active?'false':'true'}">${active?'Desactivar':'Activar'}</button></div></article>`;
+ }).join('');
+}
+async function loadAdminPromoCodes(){
+ if(!isNouraAdmin){$('adminPromoStatus').textContent='Se requiere una cuenta administradora.';return;}
+ $('adminPromoList').innerHTML='<div class="admin-section-note">Consultando códigos en Supabase…</div>';
+ const {data,error}=await db.from('noura_promo_codes').select('id,code,benefit_type,duration_days,max_uses,uses_count,discount_type,discount_value,expires_at,is_active,created_at').order('created_at',{ascending:false});
+ if(error){console.error('NOURA: error al cargar códigos:',error);$('adminPromoList').innerHTML='<div class="admin-section-note">No se pudieron cargar los códigos. Comprueba los permisos RLS e inténtalo de nuevo.</div>';$('adminPromoStatus').textContent=error.message||'Error al consultar códigos.';return;}
+ adminPromoRows=Array.isArray(data)?data:[];renderAdminPromoCodes();$('adminPromoStatus').textContent=`${adminPromoRows.length} código(s) consultado(s) desde Supabase.`;
+}
+$('adminPromoType').addEventListener('change',syncPromoForm);
+$('adminPromoCode').addEventListener('input',()=>{$('adminPromoCode').value=$('adminPromoCode').value.toUpperCase().replace(/\s+/g,'');});
+$('adminRefreshPromos').addEventListener('click',()=>loadAdminPromoCodes());
+$('adminPromoList').addEventListener('click',async e=>{
+ const edit=e.target.closest('[data-promo-edit]');
+ if(edit){
+  if(!isNouraAdmin)return toast('No tienes permisos de administración.');
+  const c=adminPromoRows.find(x=>x.id===edit.dataset.promoEdit);if(!c)return;
+  adminPromoEditingId=c.id;$('adminPromoCode').value=c.code;$('adminPromoType').value=c.benefit_type;
+  $('adminPromoDays').value=c.duration_days??'';$('adminPromoMax').value=c.max_uses??'';
+  $('adminDiscountType').value=c.discount_type||'percentage';$('adminDiscountValue').value=c.discount_value??'';
+  $('adminPromoExpiry').value=c.expires_at?new Date(c.expires_at).toISOString().slice(0,10):'';
+  syncPromoForm();$('adminCreatePromo').textContent='Guardar cambios';$('adminPromoStatus').textContent=`Editando ${c.code}. Guarda para aplicar los cambios.`;
+  $('adminPromoCode').scrollIntoView({behavior:'smooth',block:'center'});return;
+ }
+ const b=e.target.closest('[data-promo-toggle]');if(!b)return;
+ if(!isNouraAdmin)return toast('No tienes permisos de administración.');
+ const id=b.dataset.promoToggle,next=b.dataset.nextActive==='true';b.disabled=true;
+ const {error}=await db.from('noura_promo_codes').update({is_active:next,updated_at:new Date().toISOString()}).eq('id',id);
+ if(error){console.error('NOURA: error al cambiar estado del código:',error);toast('No se pudo actualizar el código: '+(error.message||'Error'));b.disabled=false;return;}
+ toast(next?'Código activado.':'Código desactivado.');await loadAdminPromoCodes();
 });
+$('adminCreatePromo').addEventListener('click',async()=>{
+ if(!isNouraAdmin)return toast('No tienes permisos de administración.');
+ const btn=$('adminCreatePromo');
+ const code=$('adminPromoCode').value.trim().toUpperCase();
+ const type=$('adminPromoType').value;
+ const daysRaw=$('adminPromoDays').value.trim();
+ const maxRaw=$('adminPromoMax').value.trim();
+ const expiry=$('adminPromoExpiry').value;
+ const discountType=$('adminDiscountType').value;
+ const discountRaw=$('adminDiscountValue').value.trim();
+ const status=$('adminPromoStatus');
+ if(!/^[A-Z0-9_-]{4,30}$/.test(code)){status.textContent='Escribe un código de 4 a 30 caracteres: letras, números, guion o guion bajo.';return;}
+ const positiveInt=v=>!v||(/^\d+$/.test(v)&&Number(v)>0&&Number.isSafeInteger(Number(v)));
+ if(type!=='scholarship'&&type!=='discount'&&daysRaw&&!positiveInt(daysRaw)){status.textContent='La duración debe ser un número entero mayor a cero.';return;}
+ if(maxRaw&&!positiveInt(maxRaw)){status.textContent='Los usos máximos deben ser un número entero mayor a cero.';return;}
+ let discountValue=null,storedDiscountType=null;
+ if(type==='discount'){
+  discountValue=Number(discountRaw);storedDiscountType=discountType;
+  if(!discountRaw||!Number.isFinite(discountValue)||discountValue<=0){status.textContent='Indica un valor de descuento mayor a cero.';return;}
+  if(discountType==='percentage'&&discountValue>100){status.textContent='El descuento porcentual no puede superar el 100%.';return;}
+ }
+ const payload={code,benefit_type:type,duration_days:(type==='scholarship'||type==='discount'||!daysRaw)?null:Number(daysRaw),max_uses:maxRaw?Number(maxRaw):null,discount_type:storedDiscountType,discount_value:discountValue,expires_at:expiry?`${expiry}T23:59:59.999Z`:null,is_active:true,created_by:currentUser?.id||null};
+ btn.disabled=true;status.textContent='Guardando código en Supabase…';
+ const request=adminPromoEditingId
+  ?db.from('noura_promo_codes').update({...payload,created_by:undefined}).eq('id',adminPromoEditingId)
+  :db.from('noura_promo_codes').insert(payload);
+ const {error}=await request;
+ btn.disabled=false;
+ if(error){console.error('NOURA: error al guardar código:',error);status.textContent=error.code==='23505'?'Ese código ya existe. Elige otro.':(error.message||'No se pudo guardar el código.');return;}
+ status.textContent=`Código ${code} ${adminPromoEditingId?'actualizado':'guardado'} correctamente en Supabase.`;
+ adminPromoEditingId=null;btn.textContent='Crear código';
+ $('adminPromoCode').value='';$('adminPromoDays').value='';$('adminPromoMax').value='';$('adminDiscountValue').value='';$('adminPromoExpiry').value='';
+ await loadAdminPromoCodes();
+});
+syncPromoForm();
 
 // ========================= IMPORTADOR Y ADMINISTRACIÓN DEL BANCO NOURA =========================
 let bankImportPayload=null,bankImportFileName='',adminBankRows=[],adminEditingQuestion=null;
@@ -3132,6 +3207,7 @@ function renderAdminSections(section){
  const labels={overview:'Panel general',subscriptions:'Suscripciones y pagos',codes:'Códigos y descuentos',library:'Biblioteca y materiales',simulators:'Biblioteca y materiales · Simuladores'};
  $('adminBreadcrumb').textContent=labels[section];
  if(section==='subscriptions')loadAdminUsers();
+ if(section==='codes')loadAdminPromoCodes();
 }
 document.querySelectorAll('[data-admin-open]').forEach(button=>button.addEventListener('click',()=>renderAdminSections(button.dataset.adminOpen)));
 document.querySelectorAll('[data-admin-back]').forEach(button=>button.addEventListener('click',()=>renderAdminSections(button.dataset.adminBackTo||'overview')));
