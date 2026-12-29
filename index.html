@@ -2621,6 +2621,8 @@ function renderFlashcards() {
 let adminUserFilter='all';
 let adminUsersCache=[];
 let adminUsersLoaded=false;
+let adminPromoRedeemedUserIds=new Set();
+let adminPromoRedeemedUsersLoaded=false;
 
 function formatAdminDate(value){
  if(!value)return 'Indefinido';
@@ -2650,6 +2652,21 @@ function adminAccessTypeLabel(u){
  if(type==='guest')return 'Sin suscripción';
  return ({paid:'Suscripción',free_access:'Acceso gratuito',scholarship:'Beca'})[type]||'Sin acceso';
 }
+async function loadAdminPromoRedeemedUserIds(force=false){
+ if(adminPromoRedeemedUsersLoaded&&!force)return;
+ if(!adminPromoRows.length)await loadAdminPromoCodes();
+ const ids=new Set();
+ const promoCodes=adminPromoRows.filter(p=>String(p.benefit_type||'').toLowerCase()==='free_access'||String(p.benefit_type||'').toLowerCase()==='scholarship');
+ for(const promo of promoCodes){
+  const {data,error}=await db.rpc('noura_admin_promo_users',{p_code_id:promo.id});
+  if(error){console.warn('No se pudieron clasificar los usuarios del código '+promo.code,error);continue;}
+  for(const user of (Array.isArray(data)?data:[])){
+   if(user.user_id)ids.add(String(user.user_id));
+  }
+ }
+ adminPromoRedeemedUserIds=ids;
+ adminPromoRedeemedUsersLoaded=true;
+}
 function getFilteredAdminUsers(){
  const status=$('adminStatusFilter')?.value||'';
  return adminUsersCache.filter(u=>{
@@ -2660,7 +2677,7 @@ function getFilteredAdminUsers(){
   if(adminUserFilter==='paid')return type==='paid'&&effective==='active';
   if(adminUserFilter==='expired')return effective==='expired';
   if(adminUserFilter==='scholarship')return type==='scholarship'&&effective==='active';
-  if(adminUserFilter==='guest')return type==='free_access'&&effective==='active';
+  if(adminUserFilter==='guest')return type==='free_access'&&effective==='active'&&!adminPromoRedeemedUserIds.has(String(u.user_id));
   if(adminUserFilter==='registered')return !adminIsKarenAdmin(u)&&type!=='free_access'&&type!=='scholarship'&&!(type==='paid'&&effective==='active');
   if(adminUserFilter==='admins')return adminIsKarenAdmin(u);
   return true;
@@ -2798,6 +2815,10 @@ document.querySelectorAll('#adminUserTabs [data-admin-filter]').forEach(b=>b.add
  if(showingScholarships){
   $('adminScholarshipCodesList').innerHTML='<div class="admin-section-note">Consultando códigos de beca…</div>';
   await loadAdminPromoCodes();
+ }else if(adminUserFilter==='guest'){
+  $('adminUsersStatus').textContent='Separando accesos gratuitos de usuarios con códigos promocionales…';
+  await loadAdminPromoRedeemedUserIds(true);
+  renderAdminUsers();
  }else{
   renderAdminUsers();
  }
@@ -2859,7 +2880,7 @@ async function loadAdminPromoCodes(){
  $('adminPromoList').innerHTML='<div class="admin-section-note">Consultando códigos en Supabase…</div>';
  const {data,error}=await db.from('noura_promo_codes').select('id,code,benefit_type,duration_days,max_uses,uses_count,discount_type,discount_value,expires_at,is_active,created_at').order('created_at',{ascending:false});
  if(error){console.error('NOURA: error al cargar códigos:',error);$('adminPromoList').innerHTML='<div class="admin-section-note">No se pudieron cargar los códigos. Comprueba los permisos RLS e inténtalo de nuevo.</div>';$('adminPromoStatus').textContent=error.message||'Error al consultar códigos.';return;}
- adminPromoRows=Array.isArray(data)?data:[];renderAdminPromoCodes();renderAdminScholarshipCodes();$('adminPromoStatus').textContent=`${adminPromoRows.length} código(s) consultado(s) desde Supabase.`;
+ adminPromoRows=Array.isArray(data)?data:[];adminPromoRedeemedUsersLoaded=false;renderAdminPromoCodes();renderAdminScholarshipCodes();$('adminPromoStatus').textContent=`${adminPromoRows.length} código(s) consultado(s) desde Supabase.`;
 }
 $('adminPromoType').addEventListener('change',syncPromoForm);
 $('adminPromoCode').addEventListener('input',()=>{$('adminPromoCode').value=$('adminPromoCode').value.toUpperCase().replace(/\s+/g,'');});
