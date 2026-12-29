@@ -2859,6 +2859,9 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('adminPromoUsersP
 async function showAdminPromoUsers(promo,button){
  const panel=$('adminPromoUsersPanel');
  const content=$('adminPromoUsersContent');
+ // El modal debe vivir directamente en body: su contenedor original puede
+ // estar dentro de una sección administrativa oculta y bloquear su visualización.
+ if(panel && panel.parentElement!==document.body) document.body.appendChild(panel);
  $('adminPromoUsersTitle').textContent=`Usuarios de ${promo.code}`;
  $('adminPromoUsersSubtitle').textContent='Detalle de las cuentas que han canjeado este código.';
  panel.classList.add('is-open');
