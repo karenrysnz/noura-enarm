@@ -1478,13 +1478,6 @@ z-index: 20;
      </div>
      <div id="adminPromoUsersContent" class="admin-section-note" aria-live="polite">La consulta de usuarios se conectará a Supabase en el siguiente paso.</div>
     </section>
-    <section id="adminPromoUsersPanel" class="card hidden" style="margin-top:16px;border:1px solid var(--line);background:#fff">
-     <div class="section-head" style="margin-top:0;align-items:center">
-      <div><h3 id="adminPromoUsersTitle">Usuarios del código</h3><p id="adminPromoUsersSubtitle">Personas que han canjeado este código.</p></div>
-      <button class="btn secondary" id="adminClosePromoUsers" type="button">Cerrar</button>
-     </div>
-     <div id="adminPromoUsersContent" class="admin-section-note" aria-live="polite">La consulta de usuarios se conectará a Supabase en el siguiente paso.</div>
-    </section>
   </div>
  </div>
 
@@ -2810,15 +2803,39 @@ $('adminPromoType').addEventListener('change',syncPromoForm);
 $('adminPromoCode').addEventListener('input',()=>{$('adminPromoCode').value=$('adminPromoCode').value.toUpperCase().replace(/\s+/g,'');});
 $('adminRefreshPromos').addEventListener('click',()=>loadAdminPromoCodes());
 $('adminClosePromoUsers').addEventListener('click',()=>{$('adminPromoUsersPanel').classList.add('hidden');});
+async function showAdminPromoUsers(promo,button){
+ const panel=$('adminPromoUsersPanel');
+ const content=$('adminPromoUsersContent');
+ $('adminPromoUsersTitle').textContent=`Usuarios de ${promo.code}`;
+ $('adminPromoUsersSubtitle').textContent='Detalle de las cuentas que han canjeado este código.';
+ panel.classList.remove('hidden');
+ content.innerHTML='<div class="admin-section-note">Consultando usuarios en Supabase…</div>';
+ if(button)button.disabled=true;
+ try{
+  const {data,error}=await db.rpc('noura_admin_promo_users',{p_code_id:promo.id});
+  if(error)throw error;
+  const users=Array.isArray(data)?data:[];
+  if(!users.length){
+   content.innerHTML='<div class="admin-section-note">Todavía no hay usuarios que hayan canjeado este código.</div>';
+  }else{
+   content.innerHTML=`<div class="grid">${users.map(u=>{
+    const displayName=u.preferred_name||u.full_name||'Nombre no disponible';
+    const date=u.redeemed_at?new Date(u.redeemed_at).toLocaleString('es-MX',{dateStyle:'medium',timeStyle:'short'}):'Fecha no disponible';
+    return `<article class="card" style="padding:14px"><strong>${esc(displayName)}</strong><p class="mini" style="margin:6px 0">${esc(u.email||'Correo no disponible')}</p><p class="mini" style="margin:0">Canjeado: ${esc(date)}</p></article>`;
+   }).join('')}</div><p class="mini" style="margin-top:12px">${users.length} usuario(s) encontrado(s).</p>`;
+  }
+ }catch(error){
+  console.error('NOURA: error al consultar usuarios del código:',error);
+  content.innerHTML=`<div class="admin-section-note">No se pudieron consultar los usuarios. ${esc(error.message||'Revisa la función SQL y los permisos de administrador.')}</div>`;
+ }
+ finally{if(button)button.disabled=false;}
+}
 $('adminPromoList').addEventListener('click',async e=>{
  const view=e.target.closest('[data-promo-view]');
  if(view){
   if(!isNouraAdmin)return toast('No tienes permisos de administración.');
   const promo=adminPromoRows.find(x=>x.id===view.dataset.promoView);if(!promo)return;
-  $('adminPromoUsersTitle').textContent=`Usuarios de ${promo.code}`;
-  $('adminPromoUsersSubtitle').textContent='Detalle de las cuentas que han canjeado este código.';
-  $('adminPromoUsersContent').textContent='La pantalla está preparada. En el siguiente paso conectaremos esta vista con noura_promo_redemptions y profiles para mostrar los usuarios reales y sus controles individuales.';
-  $('adminPromoUsersPanel').classList.remove('hidden');
+  await showAdminPromoUsers(promo,view);
   $('adminPromoUsersPanel').scrollIntoView({behavior:'smooth',block:'start'});
   return;
  }
@@ -3564,3 +3581,4 @@ db.auth.onAuthStateChange((event,session)=>{
 })();
 </script>
 </body>
+</html>
