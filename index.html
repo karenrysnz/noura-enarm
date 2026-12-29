@@ -15,6 +15,16 @@
 .admin-section-nav button.active{background:#191713;color:#fff;border-color:#191713}
 .admin-section-note{border:1px solid #eadfc9;background:#fcf8ef;border-radius:14px;padding:13px 15px;color:#6b5a3e;font-size:13px;line-height:1.5;margin:12px 0}
 
+
+.admin-promo-modal{display:none;position:fixed;inset:0;z-index:11000;align-items:center;justify-content:center;padding:22px;background:rgba(22,19,14,.62);backdrop-filter:blur(7px)}
+.admin-promo-modal.is-open{display:flex}
+.admin-promo-modal-dialog{width:min(900px,100%);max-height:min(88vh,900px);overflow:auto;background:var(--cream);border:1px solid var(--line);border-radius:24px;padding:26px;box-shadow:0 28px 90px rgba(0,0,0,.32)}
+.admin-promo-modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:20px;padding-bottom:17px;border-bottom:1px solid var(--line)}
+.admin-promo-modal-head h2{font:500 29px Georgia,serif;margin:7px 0 5px}
+.admin-promo-modal-head p{margin:0;color:var(--muted);line-height:1.5}
+.admin-promo-users-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(max-width:650px){.admin-promo-modal{padding:9px}.admin-promo-modal-dialog{padding:17px;border-radius:18px;max-height:94vh}.admin-promo-modal-head{align-items:flex-start}.admin-promo-modal-head h2{font-size:23px}.admin-promo-modal-head .btn{padding:9px 11px}.admin-promo-users-grid{grid-template-columns:1fr}}
+
 .admin-users-toolbar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:16px 0}
 .admin-users-table-wrap{width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:15px;background:#fff}
 .admin-users-table{width:100%;border-collapse:collapse;min-width:760px;font-size:12px}
@@ -1471,12 +1481,14 @@ z-index: 20;
    <p id="adminPromoStatus" class="mini" aria-live="polite">Los códigos se guardarán en tu base de datos.</p>
    <div class="section-head" style="margin-top:18px"><div><h3>Códigos creados</h3><p>Consulta sus usos, vigencia y estado. Puedes desactivar un código sin borrar su historial.</p></div><button class="btn secondary" id="adminRefreshPromos" type="button">Actualizar</button></div>
    <div id="adminPromoList" class="grid"><div class="admin-section-note">Abre esta sección para consultar los códigos guardados.</div></div>
-    <section id="adminPromoUsersPanel" class="card hidden" style="margin-top:16px;border:1px solid var(--line);background:#fff">
-     <div class="section-head" style="margin-top:0;align-items:center">
-      <div><h3 id="adminPromoUsersTitle">Usuarios del código</h3><p id="adminPromoUsersSubtitle">Personas que han canjeado este código.</p></div>
-      <button class="btn secondary" id="adminClosePromoUsers" type="button">Cerrar</button>
+    <section id="adminPromoUsersPanel" class="admin-promo-modal" role="dialog" aria-modal="true" aria-labelledby="adminPromoUsersTitle" aria-describedby="adminPromoUsersSubtitle">
+     <div class="admin-promo-modal-dialog">
+      <div class="admin-promo-modal-head">
+       <div><div class="eyebrow">Administración de promociones</div><h2 id="adminPromoUsersTitle">Usuarios del código</h2><p id="adminPromoUsersSubtitle">Personas que han canjeado este código.</p></div>
+       <button class="btn secondary" id="adminClosePromoUsers" type="button" aria-label="Cerrar ventana">Cerrar ✕</button>
+      </div>
+      <div id="adminPromoUsersContent" aria-live="polite">La consulta de usuarios se conectará a Supabase.</div>
      </div>
-     <div id="adminPromoUsersContent" class="admin-section-note" aria-live="polite">La consulta de usuarios se conectará a Supabase en el siguiente paso.</div>
     </section>
   </div>
  </div>
@@ -2802,13 +2814,17 @@ async function loadAdminPromoCodes(){
 $('adminPromoType').addEventListener('change',syncPromoForm);
 $('adminPromoCode').addEventListener('input',()=>{$('adminPromoCode').value=$('adminPromoCode').value.toUpperCase().replace(/\s+/g,'');});
 $('adminRefreshPromos').addEventListener('click',()=>loadAdminPromoCodes());
-$('adminClosePromoUsers').addEventListener('click',()=>{$('adminPromoUsersPanel').classList.add('hidden');});
+function closeAdminPromoUsers(){ $('adminPromoUsersPanel').classList.remove('is-open'); document.body.style.overflow=''; }
+$('adminClosePromoUsers').addEventListener('click',closeAdminPromoUsers);
+$('adminPromoUsersPanel').addEventListener('click',e=>{if(e.target===$('adminPromoUsersPanel'))closeAdminPromoUsers();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('adminPromoUsersPanel').classList.contains('is-open'))closeAdminPromoUsers();});
 async function showAdminPromoUsers(promo,button){
  const panel=$('adminPromoUsersPanel');
  const content=$('adminPromoUsersContent');
  $('adminPromoUsersTitle').textContent=`Usuarios de ${promo.code}`;
  $('adminPromoUsersSubtitle').textContent='Detalle de las cuentas que han canjeado este código.';
- panel.classList.remove('hidden');
+ panel.classList.add('is-open');
+ document.body.style.overflow='hidden';
  content.innerHTML='<div class="admin-section-note">Consultando usuarios en Supabase…</div>';
  if(button)button.disabled=true;
  try{
@@ -2818,7 +2834,7 @@ async function showAdminPromoUsers(promo,button){
   if(!users.length){
    content.innerHTML='<div class="admin-section-note">Todavía no hay usuarios que hayan canjeado este código.</div>';
   }else{
-   content.innerHTML=`<div class="grid">${users.map(u=>{
+   content.innerHTML=`<div class="admin-promo-users-grid">${users.map(u=>{
     const displayName=u.preferred_name||u.full_name||'Nombre no disponible';
     const date=u.redeemed_at?new Date(u.redeemed_at).toLocaleString('es-MX',{dateStyle:'medium',timeStyle:'short'}):'Fecha no disponible';
     return `<article class="card" style="padding:14px"><strong>${esc(displayName)}</strong><p class="mini" style="margin:6px 0">${esc(u.email||'Correo no disponible')}</p><p class="mini" style="margin:0">Canjeado: ${esc(date)}</p></article>`;
@@ -2836,7 +2852,6 @@ $('adminPromoList').addEventListener('click',async e=>{
   if(!isNouraAdmin)return toast('No tienes permisos de administración.');
   const promo=adminPromoRows.find(x=>x.id===view.dataset.promoView);if(!promo)return;
   await showAdminPromoUsers(promo,view);
-  $('adminPromoUsersPanel').scrollIntoView({behavior:'smooth',block:'start'});
   return;
  }
  const edit=e.target.closest('[data-promo-edit]');
