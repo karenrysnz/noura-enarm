@@ -836,6 +836,47 @@ z-index: 20;
 @media(max-width:650px){.improve-launcher{right:14px;bottom:14px;padding:12px 16px}.improve-chat{right:10px;bottom:70px;width:calc(100vw - 20px);height:min(520px,calc(100vh - 90px))}}
 
 
+
+/* Ajuste fino del encabezado: conservar el lema completo en una sola línea. */
+@media (min-width: 1001px) {
+  .topbar {
+    gap: 12px;
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+  .topbar > .brand {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    font-size: 18px;
+    letter-spacing: .14em;
+  }
+  .topbar > .brand small {
+    white-space: nowrap;
+    font-size: 7px;
+    letter-spacing: .105em;
+    margin-top: 3px;
+  }
+  .topbar .nav {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 2px;
+    justify-content: center;
+  }
+  .topbar .nav button {
+    padding: 9px 9px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .topbar .actions {
+    flex: 0 0 auto;
+    gap: 7px;
+  }
+  .topbar .pill {
+    max-width: 205px;
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+}
 </style>
 </head>
 <body>
@@ -1519,8 +1560,8 @@ z-index: 20;
   <div class="grid admin-home-grid">
    <button class="card admin-home-card" type="button" data-admin-open="subscriptions"><span class="admin-home-icon">◷</span><strong>Suscripciones y pagos</strong><small>Suscripciones activas, invitados, vencidos, becas y usuarios registrados</small><span class="admin-home-arrow">Abrir sección →</span></button>
    <button class="card admin-home-card" type="button" data-admin-open="codes"><span class="admin-home-icon">◇</span><strong>Códigos y descuentos</strong><small>Invitaciones, becas, accesos y promociones</small><span class="admin-home-arrow">Abrir sección →</span></button>
-    <button class="card admin-home-card" type="button" data-admin-open="improvements"><span class="admin-home-icon">✧</span><strong>Mejoras</strong><small>Sugerencias y comentarios enviados por los usuarios</small><span class="admin-home-arrow">Revisar mensajes →</span></button>
    <button class="card admin-home-card" type="button" data-admin-open="library"><span class="admin-home-icon">▤</span><strong>Biblioteca y materiales</strong><small>Administra los recursos de estudio de NOURA</small><span class="admin-home-arrow">Abrir sección →</span></button>
+   <button class="card admin-home-card" type="button" data-admin-open="improvements"><span class="admin-home-icon">✧</span><strong>Mejoras</strong><small>Sugerencias y comentarios enviados por los usuarios</small><span class="admin-home-arrow">Revisar mensajes →</span></button>
   </div>
   <div class="admin-section-note">Los módulos comerciales son visuales por ahora. No se realizan cobros ni cambios de acceso desde este panel.</div>
  </div>
