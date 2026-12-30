@@ -837,10 +837,10 @@ z-index: 20;
 
 
 
-/* Ajuste fino del encabezado: conservar el lema completo en una sola línea. */
+/* Encabezado: lema completo y botones con tamaño cómodo, sin comprimir la navegación. */
 @media (min-width: 1001px) {
   .topbar {
-    gap: 12px;
+    gap: 10px;
     padding-left: 24px;
     padding-right: 24px;
   }
@@ -851,25 +851,29 @@ z-index: 20;
     letter-spacing: .14em;
   }
   .topbar > .brand small {
-    white-space: nowrap;
+    display: block;
+    width: max-content;
+    max-width: none;
+    white-space: nowrap !important;
     font-size: 7px;
-    letter-spacing: .105em;
+    letter-spacing: .065em;
     margin-top: 3px;
   }
   .topbar .nav {
     flex: 1 1 auto;
     min-width: 0;
-    gap: 2px;
+    gap: 3px;
     justify-content: center;
   }
   .topbar .nav button {
-    padding: 9px 9px;
-    font-size: 13px;
+    padding: 10px 11px;
+    font-size: 14px;
     white-space: nowrap;
+    flex: 0 0 auto;
   }
   .topbar .actions {
     flex: 0 0 auto;
-    gap: 7px;
+    gap: 8px;
   }
   .topbar .pill {
     max-width: 205px;
