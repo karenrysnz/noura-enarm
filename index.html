@@ -1412,7 +1412,22 @@ z-index: 20;
   <div class="card" style="margin:18px 0">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
       <div><h3 class="title" style="font-size:24px;margin:0 0 5px">Tu cola de aprendizaje</h3><p class="subtle" style="margin:0">Se conserva el historial de cada simulador. Una respuesta correcta no borra tus errores anteriores.</p></div>
-      <select id="reviewFilter" aria-label="Filtrar preguntas de repaso" style="border:1px solid var(--line);border-radius:11px;padding:10px;background:#fff"><option value="all">Todas las preguntas</option><option value="priority">Errores recurrentes</option><option value="recovering">En recuperación</option><option value="mastered">Dominadas</option></select>
+      <div style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap">
+        <div style="display:flex;flex-direction:column;gap:5px;min-width:190px">
+          <label for="reviewSpecialtyFilter" style="font-size:12px;font-weight:700;color:var(--muted,#777)">Especialidad</label>
+          <select id="reviewSpecialtyFilter" aria-label="Filtrar por especialidad" style="border:1px solid var(--line);border-radius:11px;padding:10px 12px;background:#fff;min-width:190px">
+            <option value="all">Todas las especialidades</option>
+            <option value="Medicina Interna">Medicina Interna</option>
+            <option value="Cirugía General">Cirugía General</option>
+            <option value="Ginecología y Obstetricia">Ginecología y Obstetricia</option>
+            <option value="Pediatría">Pediatría</option>
+          </select>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:5px;min-width:180px">
+          <label for="reviewFilter" style="font-size:12px;font-weight:700;color:var(--muted,#777)">Estado de la pregunta</label>
+          <select id="reviewFilter" aria-label="Filtrar estado de preguntas de repaso" style="border:1px solid var(--line);border-radius:11px;padding:10px 12px;background:#fff;min-width:180px"><option value="all">Todas las preguntas</option><option value="priority">Errores recurrentes</option><option value="recovering">En recuperación</option><option value="mastered">Dominadas</option></select>
+        </div>
+      </div>
     </div>
   </div>
   <div id="reviewList" class="grid"></div>
@@ -2561,9 +2576,17 @@ async function loadReview(){
     $('reviewRecovering').textContent=rows.filter(r=>r.recovering).length;
     $('reviewMastered').textContent=rows.filter(r=>r.mastered).length;
     const filter=$('reviewFilter');
+    const specialtyFilter=$('reviewSpecialtyFilter');
+    const normalizeSpecialty=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
     const render=()=>{
       const mode=filter?.value||'all';
-      const visible=rows.filter(r=>mode==='priority'?r.errors>=2:mode==='recovering'?r.recovering:mode==='mastered'?r.mastered:true);
+      const selectedSpecialty=specialtyFilter?.value||'all';
+      const visible=rows.filter(r=>{
+        const statusMatch=mode==='priority'?r.errors>=2:mode==='recovering'?r.recovering:mode==='mastered'?r.mastered:true;
+        const actualSpecialty=r.q.topics?.specialties?.name||'';
+        const specialtyMatch=selectedSpecialty==='all'||normalizeSpecialty(actualSpecialty)===normalizeSpecialty(selectedSpecialty);
+        return statusMatch&&specialtyMatch;
+      });
       if(!visible.length){host.innerHTML='<div class="card empty">No hay preguntas en esta categoría todavía. Sigue contestando simuladores; tu progreso se actualizará aquí.</div>';return;}
       host.innerHTML=visible.map((r,i)=>{
         const q=r.q,topic=q.topics?.name||'Tema sin clasificar',spec=q.topics?.specialties?.name||'ENARM';
@@ -2589,6 +2612,7 @@ async function loadReview(){
       }).join('');
     };
     if(filter&&!filter.dataset.bound){filter.addEventListener('change',render);filter.dataset.bound='1';}
+    if(specialtyFilter&&!specialtyFilter.dataset.bound){specialtyFilter.addEventListener('change',render);specialtyFilter.dataset.bound='1';}
     render();
   }catch(err){
     console.error('Repaso inteligente:',err);
