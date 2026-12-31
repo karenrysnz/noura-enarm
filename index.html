@@ -881,6 +881,27 @@ z-index: 20;
     font-size: 12px;
   }
 }
+
+/* Gestión granular de administradores de contenido */
+.content-admin-card{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:18px!important}
+.content-admin-meta{min-width:0}.content-admin-menu-wrap{position:relative;flex:none}
+.content-admin-menu-button{width:42px;height:42px;border:1px solid var(--line);border-radius:13px;background:#fff;font-size:22px;color:#514a3d}
+.content-admin-menu{position:absolute;right:0;top:48px;z-index:30;min-width:190px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:6px;box-shadow:0 14px 36px rgba(31,24,14,.14)}
+.content-admin-menu button{display:block;width:100%;text-align:left;border:0;background:#fff;padding:11px 12px;border-radius:9px;font-weight:700;color:#27231d}
+.content-admin-menu button:hover{background:var(--soft)}.content-admin-menu button.danger{color:#b42318}
+.content-admin-perm-summary{display:inline-block;margin-top:8px;padding:6px 10px;border-radius:999px;background:#f7f1e5;color:#76551b;font-size:12px;font-weight:750}
+.content-admin-modal-backdrop{position:fixed;inset:0;background:rgba(25,22,17,.38);backdrop-filter:blur(3px);z-index:10000;display:grid;place-items:center;padding:18px}
+.content-admin-modal{width:min(680px,100%);max-height:min(88vh,900px);overflow:auto;background:#fffdf9;border:1px solid var(--line);border-radius:24px;padding:25px;box-shadow:0 24px 80px rgba(0,0,0,.2)}
+.content-admin-modal-head{display:flex;justify-content:space-between;gap:15px;align-items:flex-start}.content-admin-close{border:0;background:transparent;font-size:28px;color:#777}
+.content-admin-identity{padding:14px 0 18px;border-bottom:1px solid var(--line);margin-bottom:16px}.content-admin-permissions{border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.content-admin-permission{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 15px;border-bottom:1px solid var(--line)}.content-admin-permission:last-child{border-bottom:0}
+.content-admin-permission strong{display:block;font-size:14px}.content-admin-permission small{display:block;color:var(--muted);font-size:12px;margin-top:3px;line-height:1.4}
+.content-admin-switch{appearance:none;width:48px;height:28px;border-radius:999px;background:#c9c6c0;position:relative;cursor:pointer;flex:none;transition:.18s;border:0}
+.content-admin-switch:before{content:"";position:absolute;width:22px;height:22px;left:3px;top:3px;border-radius:50%;background:#fff;box-shadow:0 1px 4px #0002;transition:.18s}
+.content-admin-switch:checked{background:var(--gold)}.content-admin-switch:checked:before{transform:translateX(20px)}
+.content-admin-modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px;flex-wrap:wrap}
+@media(max-width:600px){.content-admin-modal{padding:18px}.content-admin-permission{padding:12px}.content-admin-card{align-items:flex-start}}
+
 </style>
 </head>
 <body>
@@ -1590,11 +1611,19 @@ z-index: 20;
   <button class="btn secondary admin-back" type="button" data-admin-back>← Volver al panel general</button>
   <div class="card">
    <h3 class="title" style="font-size:24px">Administradores de contenido</h3>
-   <p class="subtle">Agrega cuentas registradas y administra sus permisos sin modificar su acceso de estudiante, beca o suscripción.</p>
+   <p class="subtle">Agrega cuentas registradas y administra sus permisos por módulo sin modificar su acceso de estudiante, beca o suscripción.</p>
    <div class="field"><label for="contentAdminEmail">Correo de la cuenta registrada</label><input id="contentAdminEmail" type="email" autocomplete="off" placeholder="correo@ejemplo.com"></div>
    <div class="fc-admin-actions"><button class="btn" id="contentAdminAdd" type="button">Agregar administrador</button><button class="btn secondary" id="contentAdminRefresh" type="button">↻ Actualizar</button></div>
    <div id="contentAdminStatus" class="admin-section-note" aria-live="polite">La lista se cargará desde Supabase.</div>
    <div id="contentAdminList" class="grid"></div>
+  </div>
+ </div>
+ <div id="contentAdminEditModal" class="content-admin-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="contentAdminModalTitle">
+  <div class="content-admin-modal">
+   <div class="content-admin-modal-head"><div><h3 id="contentAdminModalTitle" class="title" style="font-size:28px;margin:0">Editar administrador</h3><p class="subtle" style="margin:7px 0 0">Selecciona los módulos y acciones que podrá utilizar.</p></div><button class="content-admin-close" type="button" id="contentAdminModalClose" aria-label="Cerrar">×</button></div>
+   <div id="contentAdminEditIdentity" class="content-admin-identity"></div>
+   <div id="contentAdminPermissionList" class="content-admin-permissions"></div>
+   <div class="content-admin-modal-actions"><button class="btn secondary" type="button" id="contentAdminRestore">Restaurar predeterminados</button><button class="btn secondary" type="button" id="contentAdminCancel">Cancelar</button><button class="btn" type="button" id="contentAdminSave">Guardar cambios</button></div>
   </div>
  </div>
 
@@ -3598,33 +3627,61 @@ async function checkNouraAdmin(){
   if(!hasAdminAccess)fcAdminMode=false;
   return hasAdminAccess;
 }
+const CONTENT_ADMIN_PERMISSION_DEFS=[
+ {key:'flashcards',title:'Flashcards',description:'Consultar, cargar, editar y organizar flashcards.'},
+ {key:'simulators',title:'Simuladores',description:'Importar, revisar, editar y administrar preguntas.'},
+ {key:'other_materials',title:'Otros materiales',description:'Administrar recursos y materiales de estudio.'},
+ {key:'improvements',title:'Mejoras',description:'Consultar y dar seguimiento a sugerencias.'}
+];
+let contentAdminEditing=null;
+let contentAdminDraft={};
+function contentAdminDefaultPermissions(){return {flashcards:true,simulators:true,other_materials:true,improvements:true};}
+function contentAdminPermissionCount(perms){return CONTENT_ADMIN_PERMISSION_DEFS.filter(x=>perms?.[x.key]===true).length;}
+function closeContentAdminModal(){ $('contentAdminEditModal').classList.add('hidden');contentAdminEditing=null; }
+function openContentAdminModal(row){
+ contentAdminEditing=row;contentAdminDraft={...contentAdminDefaultPermissions(),...(row.permissions||{})};
+ $('contentAdminEditIdentity').innerHTML=`<strong>${esc(row.full_name||row.email||row.user_id)}</strong><div class="mini">${esc(row.email||'')} · ${row.is_active?'Activo':'Bloqueado'}</div>`;
+ $('contentAdminPermissionList').innerHTML=CONTENT_ADMIN_PERMISSION_DEFS.map(item=>`<label class="content-admin-permission"><span><strong>${esc(item.title)}</strong><small>${esc(item.description)}</small></span><input class="content-admin-switch" type="checkbox" data-content-admin-permission="${item.key}" ${contentAdminDraft[item.key]?'checked':''} aria-label="Permiso ${esc(item.title)}"></label>`).join('');
+ $('contentAdminEditModal').classList.remove('hidden');
+}
 async function loadContentAdmins(){
  if(!isNouraAdmin)return;
- $('contentAdminStatus').textContent='Consultando administradores de contenido…';
- $('contentAdminList').innerHTML='';
+ $('contentAdminStatus').textContent='Consultando administradores de contenido…';$('contentAdminList').innerHTML='';
  const {data,error}=await db.rpc('noura_admin_list_content_admins');
- if(error){$('contentAdminStatus').textContent='No se pudo cargar la lista. Primero debemos instalar las funciones SQL de permisos: '+error.message;return;}
+ if(error){$('contentAdminStatus').textContent='No se pudo cargar la lista: '+error.message;return;}
  const rows=Array.isArray(data)?data:(data?.admins||[]);
  $('contentAdminStatus').textContent=rows.length?`${rows.length} administrador(es) de contenido.`:'Todavía no hay administradores de contenido.';
- $('contentAdminList').innerHTML=rows.map(row=>`<article class="card" style="padding:16px"><strong>${esc(row.full_name||row.email||row.user_id)}</strong><div class="mini">${esc(row.email||'')} · ${row.is_active?'Activo':'Bloqueado'}</div><div class="mini">Agregado: ${row.created_at?new Date(row.created_at).toLocaleDateString('es-MX'):'—'}</div><div class="fc-admin-actions"><button class="btn secondary" type="button" data-content-admin-toggle="${esc(row.user_id)}" data-active="${row.is_active?'true':'false'}">${row.is_active?'Bloquear permisos':'Reactivar permisos'}</button></div></article>`).join('');
+ $('contentAdminList').innerHTML=rows.map(row=>{const perms={...contentAdminDefaultPermissions(),...(row.permissions||{})};const count=contentAdminPermissionCount(perms);return `<article class="card content-admin-card"><div class="content-admin-meta"><strong>${esc(row.full_name||row.email||row.user_id)}</strong><div class="mini">${esc(row.email||'')} · ${row.is_active?'Activo':'Bloqueado'}</div><div class="mini">Agregado: ${row.created_at?new Date(row.created_at).toLocaleDateString('es-MX'):'—'}</div><span class="content-admin-perm-summary">Permisos: ${count} de ${CONTENT_ADMIN_PERMISSION_DEFS.length} activos</span></div><div class="content-admin-menu-wrap"><button class="content-admin-menu-button" type="button" aria-label="Opciones de administrador" data-content-admin-menu="${esc(row.user_id)}">⋮</button><div class="content-admin-menu hidden" data-content-admin-menu-panel="${esc(row.user_id)}"><button type="button" data-content-admin-edit="${esc(row.user_id)}">✎ Editar permisos</button><button type="button" data-content-admin-toggle="${esc(row.user_id)}" data-active="${row.is_active?'true':'false'}">${row.is_active?'Bloquear permisos':'Reactivar permisos'}</button><button class="danger" type="button" data-content-admin-delete="${esc(row.user_id)}">Eliminar administrador</button></div></div></article>`;}).join('');
 }
 $('contentAdminRefresh').addEventListener('click',loadContentAdmins);
 $('contentAdminAdd').addEventListener('click',async()=>{
  if(!isNouraAdmin)return toast('Solo la administradora principal puede gestionar permisos.');
- const email=$('contentAdminEmail').value.trim().toLowerCase();
- if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){toast('Escribe un correo válido.');return;}
+ const email=$('contentAdminEmail').value.trim().toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return toast('Escribe un correo válido.');
  const btn=$('contentAdminAdd');btn.disabled=true;$('contentAdminStatus').textContent='Asignando permisos…';
  const {data,error}=await db.rpc('noura_admin_add_content_admin',{p_email:email});btn.disabled=false;
  if(error||data?.success===false){$('contentAdminStatus').textContent=error?.message||data?.message||'No se pudieron asignar los permisos.';return;}
  $('contentAdminEmail').value='';toast('Administrador de contenido agregado.');await loadContentAdmins();
 });
 $('contentAdminList').addEventListener('click',async e=>{
- const btn=e.target.closest('[data-content-admin-toggle]');if(!btn)return;
- if(!isNouraAdmin)return toast('Solo la administradora principal puede gestionar permisos.');
- const next=btn.dataset.active!=='true';btn.disabled=true;
- const {data,error}=await db.rpc('noura_admin_set_content_admin_status',{p_user_id:btn.dataset.contentAdminToggle,p_is_active:next});
- if(error||data?.success===false){toast(error?.message||data?.message||'No se pudo cambiar el permiso.');btn.disabled=false;return;}
- toast(next?'Permisos reactivados.':'Permisos bloqueados.');await loadContentAdmins();
+ const menu=e.target.closest('[data-content-admin-menu]');
+ if(menu){const id=menu.dataset.contentAdminMenu;document.querySelectorAll('[data-content-admin-menu-panel]').forEach(panel=>panel.classList.toggle('hidden',panel.dataset.contentAdminMenuPanel!==id||!panel.classList.contains('hidden')));return;}
+ const edit=e.target.closest('[data-content-admin-edit]');
+ if(edit){const id=edit.dataset.contentAdminEdit;const {data,error}=await db.rpc('noura_admin_list_content_admins');if(error)return toast(error.message);const rows=Array.isArray(data)?data:(data?.admins||[]);const row=rows.find(x=>x.user_id===id);if(!row)return toast('No se encontró el administrador.');openContentAdminModal(row);return;}
+ const toggle=e.target.closest('[data-content-admin-toggle]');
+ if(toggle){if(!isNouraAdmin)return toast('Solo la administradora principal puede gestionar permisos.');const next=toggle.dataset.active!=='true';toggle.disabled=true;const {data,error}=await db.rpc('noura_admin_set_content_admin_status',{p_user_id:toggle.dataset.contentAdminToggle,p_is_active:next});if(error||data?.success===false){toast(error?.message||data?.message||'No se pudo cambiar el permiso.');toggle.disabled=false;return;}toast(next?'Permisos reactivados.':'Permisos bloqueados.');await loadContentAdmins();return;}
+ const del=e.target.closest('[data-content-admin-delete]');
+ if(del){if(!isNouraAdmin)return toast('Solo la administradora principal puede gestionar permisos.');const id=del.dataset.contentAdminDelete;if(!confirm('¿Eliminar el rol de administrador de contenido? La cuenta de estudiante y su beca o suscripción se conservarán.'))return;del.disabled=true;const {data,error}=await db.rpc('noura_admin_delete_content_admin',{p_user_id:id});if(error||data?.success===false){toast(error?.message||data?.message||'No se pudo eliminar el rol.');del.disabled=false;return;}toast('Rol de administrador eliminado.');await loadContentAdmins();}
+});
+$('contentAdminPermissionList').addEventListener('change',e=>{const input=e.target.closest('[data-content-admin-permission]');if(input)contentAdminDraft[input.dataset.contentAdminPermission]=input.checked;});
+$('contentAdminModalClose').addEventListener('click',closeContentAdminModal);$('contentAdminCancel').addEventListener('click',closeContentAdminModal);
+$('contentAdminEditModal').addEventListener('click',e=>{if(e.target.id==='contentAdminEditModal')closeContentAdminModal();});
+$('contentAdminRestore').addEventListener('click',()=>{contentAdminDraft=contentAdminDefaultPermissions();document.querySelectorAll('[data-content-admin-permission]').forEach(input=>input.checked=contentAdminDraft[input.dataset.contentAdminPermission]);});
+$('contentAdminSave').addEventListener('click',async()=>{
+ if(!isNouraAdmin||!contentAdminEditing)return toast('No autorizado.');
+ const btn=$('contentAdminSave');btn.disabled=true;
+ const {data,error}=await db.rpc('noura_admin_update_content_admin_permissions',{p_user_id:contentAdminEditing.user_id,p_permissions:contentAdminDraft});btn.disabled=false;
+ if(error||data?.success===false)return toast(error?.message||data?.message||'No se pudieron guardar los permisos.');
+ closeContentAdminModal();toast('Permisos actualizados.');await loadContentAdmins();
 });
 
 async function loadFlashcardImageUrls(){
