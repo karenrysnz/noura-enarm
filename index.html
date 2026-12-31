@@ -1623,7 +1623,7 @@ z-index: 20;
    <div class="content-admin-modal-head"><div><h3 id="contentAdminModalTitle" class="title" style="font-size:28px;margin:0">Editar administrador</h3><p class="subtle" style="margin:7px 0 0">Selecciona los módulos y acciones que podrá utilizar.</p></div><button class="content-admin-close" type="button" id="contentAdminModalClose" aria-label="Cerrar">×</button></div>
    <div id="contentAdminEditIdentity" class="content-admin-identity"></div>
    <div id="contentAdminPermissionList" class="content-admin-permissions"></div>
-   <div class="content-admin-modal-actions"><button class="btn secondary" type="button" id="contentAdminRestore">Restaurar predeterminados</button><button class="btn secondary" type="button" id="contentAdminCancel">Cancelar</button><button class="btn" type="button" id="contentAdminSave">Guardar cambios</button></div>
+   <div id="contentAdminSaveError" class="admin-section-note hidden" role="alert" aria-live="assertive"></div><div class="content-admin-modal-actions"><button class="btn secondary" type="button" id="contentAdminRestore">Restaurar predeterminados</button><button class="btn secondary" type="button" id="contentAdminCancel">Cancelar</button><button class="btn" type="button" id="contentAdminSave">Guardar cambios</button></div>
   </div>
  </div>
 
@@ -3639,6 +3639,7 @@ function contentAdminDefaultPermissions(){return {flashcards:true,simulators:tru
 function contentAdminPermissionCount(perms){return CONTENT_ADMIN_PERMISSION_DEFS.filter(x=>perms?.[x.key]===true).length;}
 function closeContentAdminModal(){ $('contentAdminEditModal').classList.add('hidden');contentAdminEditing=null; }
 function openContentAdminModal(row){
+ $('contentAdminSaveError').classList.add('hidden');$('contentAdminSaveError').textContent='';
  contentAdminEditing=row;contentAdminDraft={...contentAdminDefaultPermissions(),...(row.permissions||{})};
  $('contentAdminEditIdentity').innerHTML=`<strong>${esc(row.full_name||row.email||row.user_id)}</strong><div class="mini">${esc(row.email||'')} · ${row.is_active?'Activo':'Bloqueado'}</div>`;
  $('contentAdminPermissionList').innerHTML=CONTENT_ADMIN_PERMISSION_DEFS.map(item=>`<label class="content-admin-permission"><span><strong>${esc(item.title)}</strong><small>${esc(item.description)}</small></span><input class="content-admin-switch" type="checkbox" data-content-admin-permission="${item.key}" ${contentAdminDraft[item.key]?'checked':''} aria-label="Permiso ${esc(item.title)}"></label>`).join('');
@@ -3651,7 +3652,7 @@ async function loadContentAdmins(){
  if(error){$('contentAdminStatus').textContent='No se pudo cargar la lista: '+error.message;return;}
  const rows=Array.isArray(data)?data:(data?.admins||[]);
  $('contentAdminStatus').textContent=rows.length?`${rows.length} administrador(es) de contenido.`:'Todavía no hay administradores de contenido.';
- $('contentAdminList').innerHTML=rows.map(row=>{const perms={...contentAdminDefaultPermissions(),...(row.permissions||{})};const count=contentAdminPermissionCount(perms);return `<article class="card content-admin-card"><div class="content-admin-meta"><strong>${esc(row.full_name||row.email||row.user_id)}</strong><div class="mini">${esc(row.email||'')} · ${row.is_active?'Activo':'Bloqueado'}</div><div class="mini">Agregado: ${row.created_at?new Date(row.created_at).toLocaleDateString('es-MX'):'—'}</div><span class="content-admin-perm-summary">Permisos: ${count} de ${CONTENT_ADMIN_PERMISSION_DEFS.length} activos</span></div><div class="content-admin-menu-wrap"><button class="content-admin-menu-button" type="button" aria-label="Opciones de administrador" data-content-admin-menu="${esc(row.user_id)}">⋮</button><div class="content-admin-menu hidden" data-content-admin-menu-panel="${esc(row.user_id)}"><button type="button" data-content-admin-edit="${esc(row.user_id)}">✎ Editar permisos</button><button type="button" data-content-admin-toggle="${esc(row.user_id)}" data-active="${row.is_active?'true':'false'}">${row.is_active?'Bloquear permisos':'Reactivar permisos'}</button><button class="danger" type="button" data-content-admin-delete="${esc(row.user_id)}">Eliminar administrador</button></div></div></article>`;}).join('');
+ $('contentAdminList').innerHTML=rows.map(row=>{const perms={...contentAdminDefaultPermissions(),...(row.permissions||{})};const count=contentAdminPermissionCount(perms);return `<article class="card content-admin-card"><div class="content-admin-meta"><strong>${esc(row.full_name||row.email||row.user_id)}</strong><div class="mini">${esc(row.email||'')} · ${row.is_active?'Activo':'Bloqueado'}</div><div class="mini">Agregado: ${row.created_at?new Date(row.created_at).toLocaleDateString('es-MX'):'—'}</div><span class="content-admin-perm-summary">Permisos: ${count} de ${CONTENT_ADMIN_PERMISSION_DEFS.length} activos</span></div><div class="content-admin-menu-wrap"><button class="content-admin-menu-button" type="button" aria-label="Opciones de administrador" data-content-admin-menu="${esc(row.user_id)}">⋮</button><div class="content-admin-menu hidden" data-content-admin-menu-panel="${esc(row.user_id)}"><button type="button" data-content-admin-edit="${esc(row.user_id)}">✎ Editar permisos</button><button class="danger" type="button" data-content-admin-delete="${esc(row.user_id)}">Eliminar administrador</button></div></div></article>`;}).join('');
 }
 $('contentAdminRefresh').addEventListener('click',loadContentAdmins);
 $('contentAdminAdd').addEventListener('click',async()=>{
@@ -3678,10 +3679,14 @@ $('contentAdminEditModal').addEventListener('click',e=>{if(e.target.id==='conten
 $('contentAdminRestore').addEventListener('click',()=>{contentAdminDraft=contentAdminDefaultPermissions();document.querySelectorAll('[data-content-admin-permission]').forEach(input=>input.checked=contentAdminDraft[input.dataset.contentAdminPermission]);});
 $('contentAdminSave').addEventListener('click',async()=>{
  if(!isNouraAdmin||!contentAdminEditing)return toast('No autorizado.');
- const btn=$('contentAdminSave');btn.disabled=true;
- const {data,error}=await db.rpc('noura_admin_update_content_admin_permissions',{p_user_id:contentAdminEditing.user_id,p_permissions:contentAdminDraft});btn.disabled=false;
- if(error||data?.success===false)return toast(error?.message||data?.message||'No se pudieron guardar los permisos.');
- closeContentAdminModal();toast('Permisos actualizados.');await loadContentAdmins();
+ const btn=$('contentAdminSave');const errorBox=$('contentAdminSaveError');
+ errorBox.classList.add('hidden');errorBox.textContent='';btn.disabled=true;btn.textContent='Guardando…';
+ try{
+  const {data,error}=await db.rpc('noura_admin_update_content_admin_permissions',{p_user_id:contentAdminEditing.user_id,p_permissions:contentAdminDraft});
+  if(error||data?.success===false){const message=error?.message||data?.message||'No se pudieron guardar los permisos.';errorBox.textContent='No se guardaron los cambios: '+message;errorBox.classList.remove('hidden');return;}
+  closeContentAdminModal();toast('Permisos actualizados.');await loadContentAdmins();
+ }catch(err){errorBox.textContent='No se guardaron los cambios: '+(err?.message||String(err));errorBox.classList.remove('hidden');}
+ finally{btn.disabled=false;btn.textContent='Guardar cambios';}
 });
 
 async function loadFlashcardImageUrls(){
