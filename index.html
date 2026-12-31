@@ -3720,7 +3720,14 @@ function renderAdminSections(section){
  if(section==='codes'&&isNouraAdmin)loadAdminPromoCodes();
  if(section==='contentAdmins'&&isNouraAdmin)loadContentAdmins();
 }
-document.querySelectorAll('[data-admin-open]').forEach(button=>button.addEventListener('click',()=>renderAdminSections(button.dataset.adminOpen)));
+document.querySelectorAll('[data-admin-open]').forEach(button=>button.addEventListener('click',()=>{
+ const requestedSection=button.dataset.adminOpen;
+ if(!isNouraAdmin&&['subscriptions','codes','contentAdmins'].includes(requestedSection)){
+  toast('No tienes acceso a esta sección. Contacta a la administradora principal si necesitas permisos.');
+  return;
+ }
+ renderAdminSections(requestedSection);
+}));
 document.querySelectorAll('[data-admin-back]').forEach(button=>button.addEventListener('click',()=>renderAdminSections(button.dataset.adminBackTo||'overview')));
 $('adminNavButton').addEventListener('click',()=>showView('admin'));
 $('adminOpenFlashcards').addEventListener('click',()=>{showView('flashcards');setFcAdminMode(true)});
