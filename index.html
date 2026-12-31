@@ -1581,8 +1581,21 @@ z-index: 20;
    <button class="card admin-home-card" type="button" data-admin-open="codes"><span class="admin-home-icon">◇</span><strong>Códigos y descuentos</strong><small>Invitaciones, becas, accesos y promociones</small><span class="admin-home-arrow">Abrir sección →</span></button>
    <button class="card admin-home-card" type="button" data-admin-open="library"><span class="admin-home-icon">▤</span><strong>Biblioteca y materiales</strong><small>Administra los recursos de estudio de NOURA</small><span class="admin-home-arrow">Abrir sección →</span></button>
    <button class="card admin-home-card" type="button" data-admin-open="improvements"><span class="admin-home-icon">✧</span><strong>Mejoras</strong><small>Sugerencias y comentarios enviados por los usuarios</small><span class="admin-home-arrow">Revisar mensajes →</span></button>
+   <button class="card admin-home-card super-admin-only" type="button" data-admin-open="contentAdmins"><span class="admin-home-icon">♙</span><strong>Administradores de contenido</strong><small>Gestiona las personas y sus permisos de administración</small><span class="admin-home-arrow">Gestionar equipo →</span></button>
   </div>
   <div class="admin-section-note">Los módulos comerciales son visuales por ahora. No se realizan cobros ni cambios de acceso desde este panel.</div>
+ </div>
+
+ <div id="adminSectionContentAdmins" data-admin-panel="contentAdmins" class="hidden">
+  <button class="btn secondary admin-back" type="button" data-admin-back>← Volver al panel general</button>
+  <div class="card">
+   <h3 class="title" style="font-size:24px">Administradores de contenido</h3>
+   <p class="subtle">Agrega cuentas registradas y administra sus permisos sin modificar su acceso de estudiante, beca o suscripción.</p>
+   <div class="field"><label for="contentAdminEmail">Correo de la cuenta registrada</label><input id="contentAdminEmail" type="email" autocomplete="off" placeholder="correo@ejemplo.com"></div>
+   <div class="fc-admin-actions"><button class="btn" id="contentAdminAdd" type="button">Agregar administrador</button><button class="btn secondary" id="contentAdminRefresh" type="button">↻ Actualizar</button></div>
+   <div id="contentAdminStatus" class="admin-section-note" aria-live="polite">La lista se cargará desde Supabase.</div>
+   <div id="contentAdminList" class="grid"></div>
+  </div>
  </div>
 
  <div id="adminSectionSubscriptions" data-admin-panel="subscriptions" class="hidden">
@@ -1765,12 +1778,12 @@ const SUPABASE_PUBLISHABLE_KEY='sb_publishable_E457c6ZdXMIn16I9Ne-uXw_dC61enHU';
 const db=supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
 const $=id=>document.getElementById(id);
 let isSignup=false,currentUser=null,questions=[],currentIndex=0,selectedOption=null,attemptId=null,profile=null,specialtyStats=[];
-let isNouraAdmin=false,fcAdminMode=false,fcUploadQueue=[],fcImageUrls={},bankAdminTab='imported';
+let isNouraAdmin=false,isContentAdmin=false,fcAdminMode=false,fcUploadQueue=[],fcImageUrls={},bankAdminTab='imported';
 let todayCourseItems=[],pendingCalendarPreview=null;
 const TONES=['Claro y directo','Amable y motivador','Exigente tipo tutor','Breve y al grano'];
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2800)}
 function esc(s){return String(s??'').replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\\':'&#92;','"':'&quot;'}[c]))}
-function showView(v){['home','questions','review','materials','flashcards','ai','progress','profile','admin'].forEach(x=>$(x+'View').classList.toggle('hidden',x!==v));document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===v));if(v==='questions')startQuestions();if(v==='review')loadReview();if(v==='materials')loadMaterials();if(v==='flashcards')loadFlashcards();if(v==='progress')renderProgress();if(v==='profile')loadProfileUI();if(v==='admin'){renderAdminSections('overview');loadAdminUsers(true)}}
+function showView(v){['home','questions','review','materials','flashcards','ai','progress','profile','admin'].forEach(x=>$(x+'View').classList.toggle('hidden',x!==v));document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===v));if(v==='questions')startQuestions();if(v==='review')loadReview();if(v==='materials')loadMaterials();if(v==='flashcards')loadFlashcards();if(v==='progress')renderProgress();if(v==='profile')loadProfileUI();if(v==='admin'){renderAdminSections('overview');if(isNouraAdmin)loadAdminUsers(true)}}
 document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.view)));
   // NOURA | ENARM - CONTROL DEL MENU MOVIL
 const menuToggle = $('menuToggle');
@@ -3311,7 +3324,7 @@ $('bankExcelFile').addEventListener('change',async e=>{
 });
 $('bankClearPreview').addEventListener('click',()=>{bankImportPayload=null;bankImportFileName='';$('bankExcelFile').value='';$('bankFileName').classList.add('hidden');$('bankPreview').classList.add('hidden');$('bankImportStatus').textContent='Selecciona el Excel para validar su estructura.';$('bankImportButton').disabled=true;});
 $('bankImportButton').addEventListener('click',async()=>{
- if(!isNouraAdmin||!bankImportPayload?.length)return toast('No hay un lote válido o falta autorización.');
+ if(!(isNouraAdmin||isContentAdmin)||!bankImportPayload?.length)return toast('No hay un lote válido o falta autorización.');
  const btn=$('bankImportButton');btn.disabled=true;$('bankImportStatus').textContent='Importando en Supabase…';
  try{const {data,error}=await db.rpc('noura_import_question_bank_v2',{p_file_name:bankImportFileName,p_cases:bankImportPayload});if(error)throw error;
   $('bankImportStatus').className='bank-status success';$('bankImportStatus').textContent=`Importación completada: ${data.cases} casos y ${data.questions} preguntas. Quedaron pendientes de revisión.`;toast('Banco importado.');bankImportPayload=null;$('bankExcelFile').value='';$('bankImportButton').disabled=true;await loadAdminQuestionBank();
@@ -3320,7 +3333,7 @@ $('bankImportButton').addEventListener('click',async()=>{
 
 // Banco administrativo: las claves se recuperan solo por RPC protegida para administradores.
 async function loadAdminQuestionBank(){
- if(!isNouraAdmin)return toast('Esta cuenta no tiene permisos de administración.');
+ if(!(isNouraAdmin||isContentAdmin))return toast('Esta cuenta no tiene permisos de administración de contenido.');
  $('bankAdminStatusText').textContent='Cargando preguntas…';
  const {data,error}=await db.rpc('noura_admin_list_question_bank');
  if(error){$('bankAdminStatusText').textContent='No se pudo cargar el banco: '+error.message;return;}
@@ -3567,23 +3580,53 @@ async function setAdminQuestionStatus(id,status,options={}){
 async function checkNouraAdmin(){
   const navButton=$('adminNavButton');
   const flashcardsButton=$('fcAdminToggle');
-  navButton.classList.add('hidden');
-  flashcardsButton.classList.add('hidden');
-  if(!currentUser?.id){isNouraAdmin=false;return false;}
-  const {data,error}=await db.from('app_admins').select('user_id').eq('user_id',currentUser.id).maybeSingle();
-  if(error){
-    isNouraAdmin=false;
-    fcAdminMode=false;
-    console.error('NOURA: error al verificar app_admins:',error);
-    toast('No se pudo verificar tu permiso de administradora: '+(error.message||'error de Supabase'));
-    return false;
+  navButton.classList.add('hidden');flashcardsButton.classList.add('hidden');
+  isNouraAdmin=false;isContentAdmin=false;
+  if(!currentUser?.id)return false;
+  const {data:superData,error:superError}=await db.from('app_admins').select('user_id').eq('user_id',currentUser.id).maybeSingle();
+  if(superError){console.error('NOURA: error al verificar app_admins:',superError);toast('No se pudo verificar tu permiso de administración.');return false;}
+  isNouraAdmin=!!superData;
+  if(!isNouraAdmin){
+    const {data:contentData,error:contentError}=await db.from('app_content_admins').select('user_id,is_active').eq('user_id',currentUser.id).maybeSingle();
+    if(contentError){console.error('NOURA: error al verificar administradores de contenido:',contentError);}
+    isContentAdmin=!!contentData&&contentData.is_active===true;
   }
-  isNouraAdmin=!!data;
-  navButton.classList.toggle('hidden',!isNouraAdmin);
-  flashcardsButton.classList.toggle('hidden',!isNouraAdmin);
-  if(!isNouraAdmin){fcAdminMode=false;console.warn('NOURA: la sesión inició, pero el usuario no aparece en app_admins:',currentUser.id);}
-  return isNouraAdmin;
+  const hasAdminAccess=isNouraAdmin||isContentAdmin;
+  navButton.classList.toggle('hidden',!hasAdminAccess);
+  flashcardsButton.classList.toggle('hidden',!hasAdminAccess);
+  document.querySelectorAll('.super-admin-only').forEach(el=>el.classList.toggle('hidden',!isNouraAdmin));
+  if(!hasAdminAccess)fcAdminMode=false;
+  return hasAdminAccess;
 }
+async function loadContentAdmins(){
+ if(!isNouraAdmin)return;
+ $('contentAdminStatus').textContent='Consultando administradores de contenido…';
+ $('contentAdminList').innerHTML='';
+ const {data,error}=await db.rpc('noura_admin_list_content_admins');
+ if(error){$('contentAdminStatus').textContent='No se pudo cargar la lista. Primero debemos instalar las funciones SQL de permisos: '+error.message;return;}
+ const rows=Array.isArray(data)?data:(data?.admins||[]);
+ $('contentAdminStatus').textContent=rows.length?`${rows.length} administrador(es) de contenido.`:'Todavía no hay administradores de contenido.';
+ $('contentAdminList').innerHTML=rows.map(row=>`<article class="card" style="padding:16px"><strong>${esc(row.full_name||row.email||row.user_id)}</strong><div class="mini">${esc(row.email||'')} · ${row.is_active?'Activo':'Bloqueado'}</div><div class="mini">Agregado: ${row.created_at?new Date(row.created_at).toLocaleDateString('es-MX'):'—'}</div><div class="fc-admin-actions"><button class="btn secondary" type="button" data-content-admin-toggle="${esc(row.user_id)}" data-active="${row.is_active?'true':'false'}">${row.is_active?'Bloquear permisos':'Reactivar permisos'}</button></div></article>`).join('');
+}
+$('contentAdminRefresh').addEventListener('click',loadContentAdmins);
+$('contentAdminAdd').addEventListener('click',async()=>{
+ if(!isNouraAdmin)return toast('Solo la administradora principal puede gestionar permisos.');
+ const email=$('contentAdminEmail').value.trim().toLowerCase();
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){toast('Escribe un correo válido.');return;}
+ const btn=$('contentAdminAdd');btn.disabled=true;$('contentAdminStatus').textContent='Asignando permisos…';
+ const {data,error}=await db.rpc('noura_admin_add_content_admin',{p_email:email});btn.disabled=false;
+ if(error||data?.success===false){$('contentAdminStatus').textContent=error?.message||data?.message||'No se pudieron asignar los permisos.';return;}
+ $('contentAdminEmail').value='';toast('Administrador de contenido agregado.');await loadContentAdmins();
+});
+$('contentAdminList').addEventListener('click',async e=>{
+ const btn=e.target.closest('[data-content-admin-toggle]');if(!btn)return;
+ if(!isNouraAdmin)return toast('Solo la administradora principal puede gestionar permisos.');
+ const next=btn.dataset.active!=='true';btn.disabled=true;
+ const {data,error}=await db.rpc('noura_admin_set_content_admin_status',{p_user_id:btn.dataset.contentAdminToggle,p_is_active:next});
+ if(error||data?.success===false){toast(error?.message||data?.message||'No se pudo cambiar el permiso.');btn.disabled=false;return;}
+ toast(next?'Permisos reactivados.':'Permisos bloqueados.');await loadContentAdmins();
+});
+
 async function loadFlashcardImageUrls(){
   const images=fcMaterials.filter(m=>m.image_path);
   await Promise.all(images.map(async m=>{
@@ -3593,7 +3636,7 @@ async function loadFlashcardImageUrls(){
   }));
 }
 function setFcAdminMode(enabled){
-  if(!isNouraAdmin)return toast('Esta cuenta no tiene permisos de administración.');
+  if(!(isNouraAdmin||isContentAdmin))return toast('Esta cuenta no tiene permisos de administración de contenido.');
   fcAdminMode=enabled;
   $('fcAdminPanel').classList.toggle('hidden',!enabled);
   $('fcAdminToggle').textContent=enabled?'Cerrar administración':'Administrar biblioteca';
@@ -3602,14 +3645,18 @@ function setFcAdminMode(enabled){
 $('fcAdminToggle').addEventListener('click',()=>setFcAdminMode(!fcAdminMode));
 
 function renderAdminSections(section){
- const allowed=['overview','subscriptions','codes','library','simulators','improvements'];
+ const superOnly=['subscriptions','codes','contentAdmins'];
+ const contentAllowed=['overview','library','simulators','improvements'];
+ const allowed=isNouraAdmin?['overview','subscriptions','codes','library','simulators','improvements','contentAdmins']:contentAllowed;
  if(!allowed.includes(section))section='overview';
  document.querySelectorAll('[data-admin-panel]').forEach(panel=>panel.classList.toggle('hidden',panel.dataset.adminPanel!==section));
- const labels={overview:'Panel general',subscriptions:'Suscripciones y pagos',codes:'Códigos y descuentos',library:'Biblioteca y materiales',simulators:'Biblioteca y materiales · Simuladores',improvements:'Mejoras y sugerencias'};
+ const labels={overview:'Panel general',subscriptions:'Suscripciones y pagos',codes:'Códigos y descuentos',library:'Biblioteca y materiales',simulators:'Biblioteca y materiales · Simuladores',improvements:'Mejoras y sugerencias',contentAdmins:'Administradores de contenido'};
+ document.querySelectorAll('.super-admin-only').forEach(el=>el.classList.toggle('hidden',!isNouraAdmin));
  if(section==='improvements')loadAdminImprovements();
  $('adminBreadcrumb').textContent=labels[section];
- if(section==='subscriptions')loadAdminUsers();
- if(section==='codes')loadAdminPromoCodes();
+ if(section==='subscriptions'&&isNouraAdmin)loadAdminUsers();
+ if(section==='codes'&&isNouraAdmin)loadAdminPromoCodes();
+ if(section==='contentAdmins'&&isNouraAdmin)loadContentAdmins();
 }
 document.querySelectorAll('[data-admin-open]').forEach(button=>button.addEventListener('click',()=>renderAdminSections(button.dataset.adminOpen)));
 document.querySelectorAll('[data-admin-back]').forEach(button=>button.addEventListener('click',()=>renderAdminSections(button.dataset.adminBackTo||'overview')));
@@ -3694,7 +3741,7 @@ $('fcAdminPreview').addEventListener('click',e=>{
   const i=Number(b.dataset.qRemove);URL.revokeObjectURL(fcUploadQueue[i].preview);fcUploadQueue.splice(i,1);renderFcUploadQueue();
 });
 $('fcPublishBatch').addEventListener('click',async()=>{
-  if(!isNouraAdmin||!fcUploadQueue.length)return;
+  if(!(isNouraAdmin||isContentAdmin)||!fcUploadQueue.length)return;
   const btn=$('fcPublishBatch');btn.disabled=true;let ok=0,failed=[];
   for(let i=0;i<fcUploadQueue.length;i++){
     const item=fcUploadQueue[i];$('fcUploadStatus').textContent=`Subiendo ${i+1} de ${fcUploadQueue.length}…`;
@@ -3717,7 +3764,7 @@ $('fcPublishBatch').addEventListener('click',async()=>{
   await loadFlashcards();await loadAdminPublished();btn.disabled=false;
 });
 async function loadAdminPublished(){
-  if(!isNouraAdmin)return;
+  if(!(isNouraAdmin||isContentAdmin))return;
   const host=$('fcAdminPublished');host.innerHTML='<p class="subtle">Cargando publicaciones…</p>';
   const {data,error}=await db.from('study_materials').select('id,title,collection,specialty,image_path,sort_order').eq('is_public',true).order('sort_order');
   if(error){host.textContent='No fue posible cargar las publicaciones: '+error.message;return;}
@@ -3892,7 +3939,7 @@ $('improveForm').addEventListener('submit',async event=>{
  }finally{button.disabled=false;button.textContent='Enviar ↗';}
 });
 async function loadAdminImprovements(){
- if(!isNouraAdmin){$('improveAdminList').innerHTML='<div class="admin-section-note">Se requiere una cuenta administradora.</div>';return;}
+ if(!(isNouraAdmin||isContentAdmin)){$('improveAdminList').innerHTML='<div class="admin-section-note">Se requiere permiso de administración de contenido.</div>';return;}
  if(!adminUsersLoaded)await loadAdminUsers(true);
  $('improveAdminList').innerHTML='<div class="empty">Consultando sugerencias…</div>';
  const {data,error}=await db.from('noura_improvement_suggestions')
@@ -3945,7 +3992,7 @@ function maybeOpenImproveChat(){
 boot();
 db.auth.onAuthStateChange((event,session)=>{
   if(event==='SIGNED_IN' && session?.user && !currentUser) boot();
-  if(event==='SIGNED_OUT'){currentUser=null;isNouraAdmin=false;location.reload();}
+  if(event==='SIGNED_OUT'){currentUser=null;isNouraAdmin=false;isContentAdmin=false;location.reload();}
 });
 </script>
 
