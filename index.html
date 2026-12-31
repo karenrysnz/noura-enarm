@@ -1869,7 +1869,7 @@ let nouraSessionHeartbeat=null;
 async function claimNouraDeviceSession(){
   const {data,error}=await db.rpc('noura_claim_device_session',{p_device_id:NOURA_DEVICE_ID});
   if(error){console.error('No se pudo validar el dispositivo:',error);toast('No pudimos validar tu sesión. Inténtalo de nuevo.');return false;}
-  if(data!==true){await db.auth.signOut({scope:'local'});currentUser=null;isNouraAdmin=false;isContentAdmin=false;$('appView').classList.add('hidden');$('onboardingView').classList.add('hidden');$('paymentGateView').classList.add('hidden');$('landingView').classList.add('hidden');$('authView').classList.remove('hidden');toast('Tu cuenta ya está abierta en otro dispositivo. Cierra esa sesión para entrar aquí.');return false;}
+  if(data!==true){nouraBlockedLoginSignout=true;await db.auth.signOut({scope:'local'});currentUser=null;isNouraAdmin=false;isContentAdmin=false;$('appView').classList.add('hidden');$('onboardingView').classList.add('hidden');$('paymentGateView').classList.add('hidden');$('landingView').classList.add('hidden');$('authView').classList.remove('hidden');toast('Tu cuenta ya está abierta en otro dispositivo. Cierra esa sesión para entrar aquí.');return false;}
   startNouraSessionHeartbeat();return true;
 }
 function startNouraSessionHeartbeat(){
@@ -4185,7 +4185,7 @@ function maybeOpenImproveChat(){
 boot();
 db.auth.onAuthStateChange((event,session)=>{
   if(event==='SIGNED_IN' && session?.user && !currentUser) boot();
-  if(event==='SIGNED_OUT'){if(nouraSessionHeartbeat){clearInterval(nouraSessionHeartbeat);nouraSessionHeartbeat=null;}currentUser=null;isNouraAdmin=false;isContentAdmin=false;location.reload();}
+  if(event==='SIGNED_OUT'){if(nouraSessionHeartbeat){clearInterval(nouraSessionHeartbeat);nouraSessionHeartbeat=null;}currentUser=null;isNouraAdmin=false;isContentAdmin=false;if(nouraBlockedLoginSignout){nouraBlockedLoginSignout=false;return;}location.reload();}
 });
 </script>
 
