@@ -1880,7 +1880,7 @@ async function releaseNouraDeviceSession(){
   if(nouraSessionHeartbeat){clearInterval(nouraSessionHeartbeat);nouraSessionHeartbeat=null;}
   try{await db.rpc('noura_release_device_session',{p_device_id:NOURA_DEVICE_ID});}catch(e){console.warn('No se pudo liberar la sesión:',e)}
 }
-$('authForm').addEventListener('submit',async e=>{e.preventDefault();const email=$('email').value.trim(),password=$('password').value,name=$('name').value.trim(),promo=$('promoCode')?.value.trim()||'';if(isSignup){if(promo)sessionStorage.setItem('noura_pending_promo',promo);const signupMetadata={full_name:name};if(promo.toUpperCase()==='TEVEODELOTROLADO')signupMetadata.noura_pending_promo='TEVEODELOTROLADO';const {data,error}=await db.auth.signUp({email,password,options:{data:signupMetadata,emailRedirectTo:window.location.origin+window.location.pathname}});if(error){sessionStorage.removeItem('noura_pending_promo');return toast(error.message)}if(!data.session)toast('Revisa tu correo para confirmar la cuenta. Tu código se aplicará al iniciar sesión.');else await boot()}else{const {error}=await db.auth.signInWithPassword({email,password});if(error)return toast(error.message);await boot()}});
+$('authForm').addEventListener('submit',async e=>{e.preventDefault();const email=$('email').value.trim(),password=$('password').value,name=$('name').value.trim(),promo=$('promoCode')?.value.trim()||'';if(isSignup){if(promo){localStorage.setItem('noura_pending_promo',promo.toUpperCase());sessionStorage.setItem('noura_pending_promo',promo.toUpperCase());}const signupMetadata={full_name:name};if(promo)signupMetadata.noura_pending_promo=promo.toUpperCase();const {data,error}=await db.auth.signUp({email,password,options:{data:signupMetadata,emailRedirectTo:window.location.origin+window.location.pathname}});if(error){localStorage.removeItem('noura_pending_promo');sessionStorage.removeItem('noura_pending_promo');return toast(error.message)}if(!data.session)toast('Revisa tu correo para confirmar la cuenta. Tu código se aplicará al iniciar sesión.');else await boot()}else{const {error}=await db.auth.signInWithPassword({email,password});if(error)return toast(error.message);await boot()}});
 let nouraLogoutInProgress=false;
 $('logout').onclick=async()=>{
   if(nouraLogoutInProgress)return;
@@ -2058,20 +2058,20 @@ $('paymentGateApplyPromo').addEventListener('click',async e=>{
 $('paymentGateLogout').addEventListener('click',async()=>{await db.auth.signOut();location.reload();});
 async function applyPendingPromoCode(){
   if(!currentUser)return;
-  const storedCode=sessionStorage.getItem('noura_pending_promo');
-  const metadataCode=currentUser.user_metadata?.noura_pending_promo||'';
-  const code=storedCode||(String(metadataCode).toUpperCase()==='TEVEODELOTROLADO'?'TEVEODELOTROLADO':'');
+  const storedCode=localStorage.getItem('noura_pending_promo')||sessionStorage.getItem('noura_pending_promo')||'';
+  const metadataCode=String(currentUser.user_metadata?.noura_pending_promo||'').trim();
+  const code=(storedCode||metadataCode).trim().toUpperCase();
   if(!code)return;
   const {data,error}=await db.rpc('noura_redeem_promo',{p_code:code});
   if(error){console.error('Error aplicando código:',error);toast('No se pudo aplicar el código: '+error.message);return;}
-  if(data?.ok){
+  if(data?.ok || /ya fue utilizado por tu cuenta/i.test(data?.message||'')){
+    localStorage.removeItem('noura_pending_promo');
     sessionStorage.removeItem('noura_pending_promo');
     if(metadataCode){const {error:metadataError}=await db.auth.updateUser({data:{noura_pending_promo:null}});if(metadataError)console.warn('No se pudo limpiar el código promocional del perfil:',metadataError);}
-    toast('Código aplicado correctamente ✦');
+    if(data?.ok)toast('Código aplicado correctamente ✦');
     await refreshNouraAccess();
   }else{
-    sessionStorage.removeItem('noura_pending_promo');
-    if(metadataCode){const {error:metadataError}=await db.auth.updateUser({data:{noura_pending_promo:null}});if(metadataError)console.warn('No se pudo limpiar el código promocional del perfil:',metadataError);}
+    console.warn('Código promocional pendiente no aplicado:',data?.message);
     toast(data?.message||'No fue posible aplicar el código.');
   }
 }
