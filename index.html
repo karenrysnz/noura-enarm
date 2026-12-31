@@ -1862,8 +1862,26 @@ function openNouraAuth(mode='login'){setAuthMode(mode==='signup');$('landingView
 document.querySelectorAll('[data-landing-auth]').forEach(b=>b.addEventListener('click',()=>openNouraAuth(b.dataset.landingAuth)));
 $('authBackLanding').onclick=()=>{$('authView').classList.add('hidden');$('landingView').classList.remove('hidden');setAuthMode(false);window.scrollTo({top:0,behavior:'smooth'})};
 $('switchBtn').onclick=()=>setAuthMode(!isSignup);
+// NOURA: bloqueo de una sesión activa por cuenta/dispositivo.
+const NOURA_DEVICE_KEY='noura_device_id_v1';
+const NOURA_DEVICE_ID=(()=>{let id=localStorage.getItem(NOURA_DEVICE_KEY);if(!id){id=(crypto.randomUUID?crypto.randomUUID():('dev-'+Date.now()+'-'+Math.random().toString(36).slice(2)));localStorage.setItem(NOURA_DEVICE_KEY,id)}return id})();
+let nouraSessionHeartbeat=null;
+async function claimNouraDeviceSession(){
+  const {data,error}=await db.rpc('noura_claim_device_session',{p_device_id:NOURA_DEVICE_ID});
+  if(error){console.error('No se pudo validar el dispositivo:',error);toast('No pudimos validar tu sesión. Inténtalo de nuevo.');return false;}
+  if(data!==true){await db.auth.signOut({scope:'local'});currentUser=null;isNouraAdmin=false;isContentAdmin=false;$('appView').classList.add('hidden');$('onboardingView').classList.add('hidden');$('paymentGateView').classList.add('hidden');$('landingView').classList.add('hidden');$('authView').classList.remove('hidden');toast('Tu cuenta ya está abierta en otro dispositivo. Cierra esa sesión para entrar aquí.');return false;}
+  startNouraSessionHeartbeat();return true;
+}
+function startNouraSessionHeartbeat(){
+  if(nouraSessionHeartbeat)clearInterval(nouraSessionHeartbeat);
+  nouraSessionHeartbeat=setInterval(async()=>{if(!currentUser)return;const {data,error}=await db.rpc('noura_claim_device_session',{p_device_id:NOURA_DEVICE_ID});if(error||data!==true){clearInterval(nouraSessionHeartbeat);nouraSessionHeartbeat=null;await db.auth.signOut({scope:'local'});location.reload();}},30000);
+}
+async function releaseNouraDeviceSession(){
+  if(nouraSessionHeartbeat){clearInterval(nouraSessionHeartbeat);nouraSessionHeartbeat=null;}
+  try{await db.rpc('noura_release_device_session',{p_device_id:NOURA_DEVICE_ID});}catch(e){console.warn('No se pudo liberar la sesión:',e)}
+}
 $('authForm').addEventListener('submit',async e=>{e.preventDefault();const email=$('email').value.trim(),password=$('password').value,name=$('name').value.trim(),promo=$('promoCode')?.value.trim()||'';if(isSignup){if(promo)sessionStorage.setItem('noura_pending_promo',promo);const signupMetadata={full_name:name};if(promo.toUpperCase()==='TEVEODELOTROLADO')signupMetadata.noura_pending_promo='TEVEODELOTROLADO';const {data,error}=await db.auth.signUp({email,password,options:{data:signupMetadata,emailRedirectTo:window.location.origin+window.location.pathname}});if(error){sessionStorage.removeItem('noura_pending_promo');return toast(error.message)}if(!data.session)toast('Revisa tu correo para confirmar la cuenta. Tu código se aplicará al iniciar sesión.');else await boot()}else{const {error}=await db.auth.signInWithPassword({email,password});if(error)return toast(error.message);await boot()}});
-$('logout').onclick=async()=>{await db.auth.signOut();location.reload()};
+$('logout').onclick=async()=>{await releaseNouraDeviceSession();await db.auth.signOut();location.reload()};
 let bootInProgress=false;
 let nouraAccess={access_type:'guest',status:'active',full_access:false,guest_questions_remaining:3,guest_flashcards_remaining:3};
 function hasNouraPaidAccess(){
@@ -1951,6 +1969,8 @@ async function boot(){
     document.body.classList.add('auth-ready');
     if(!user){currentUser=null;isNouraAdmin=false;$('landingView').classList.remove('hidden');$('authView').classList.add('hidden');$('appView').classList.add('hidden');$('onboardingView').classList.add('hidden');$('paymentGateView').classList.add('hidden');return}
     currentUser=user;
+    const deviceAllowed=await claimNouraDeviceSession();
+    if(!deviceAllowed)return;
     $('landingView').classList.add('hidden');$('authView').classList.add('hidden');$('userPill').textContent=user.user_metadata?.full_name||user.email;
     await checkNouraAdmin();
     await refreshNouraAccess();
@@ -4165,7 +4185,7 @@ function maybeOpenImproveChat(){
 boot();
 db.auth.onAuthStateChange((event,session)=>{
   if(event==='SIGNED_IN' && session?.user && !currentUser) boot();
-  if(event==='SIGNED_OUT'){currentUser=null;isNouraAdmin=false;isContentAdmin=false;location.reload();}
+  if(event==='SIGNED_OUT'){if(nouraSessionHeartbeat){clearInterval(nouraSessionHeartbeat);nouraSessionHeartbeat=null;}currentUser=null;isNouraAdmin=false;isContentAdmin=false;location.reload();}
 });
 </script>
 
