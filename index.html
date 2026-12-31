@@ -1881,7 +1881,29 @@ async function releaseNouraDeviceSession(){
   try{await db.rpc('noura_release_device_session',{p_device_id:NOURA_DEVICE_ID});}catch(e){console.warn('No se pudo liberar la sesión:',e)}
 }
 $('authForm').addEventListener('submit',async e=>{e.preventDefault();const email=$('email').value.trim(),password=$('password').value,name=$('name').value.trim(),promo=$('promoCode')?.value.trim()||'';if(isSignup){if(promo)sessionStorage.setItem('noura_pending_promo',promo);const signupMetadata={full_name:name};if(promo.toUpperCase()==='TEVEODELOTROLADO')signupMetadata.noura_pending_promo='TEVEODELOTROLADO';const {data,error}=await db.auth.signUp({email,password,options:{data:signupMetadata,emailRedirectTo:window.location.origin+window.location.pathname}});if(error){sessionStorage.removeItem('noura_pending_promo');return toast(error.message)}if(!data.session)toast('Revisa tu correo para confirmar la cuenta. Tu código se aplicará al iniciar sesión.');else await boot()}else{const {error}=await db.auth.signInWithPassword({email,password});if(error)return toast(error.message);await boot()}});
-$('logout').onclick=async()=>{await releaseNouraDeviceSession();await db.auth.signOut();location.reload()};
+let nouraLogoutInProgress=false;
+$('logout').onclick=async()=>{
+  if(nouraLogoutInProgress)return;
+  nouraLogoutInProgress=true;
+  const logoutButton=$('logout');
+  if(logoutButton){logoutButton.disabled=true;logoutButton.dataset.originalText=logoutButton.textContent;logoutButton.textContent='Cerrando sesión…';}
+  try{
+    if(nouraSessionHeartbeat){clearInterval(nouraSessionHeartbeat);nouraSessionHeartbeat=null;}
+    // Liberar el registro remoto con límite de espera para evitar que móviles
+    // con conexión lenta o pestaña reanudada dejen el botón bloqueado.
+    try{
+      await Promise.race([
+        db.rpc('noura_release_device_session',{p_device_id:NOURA_DEVICE_ID}),
+        new Promise(resolve=>setTimeout(resolve,2500))
+      ]);
+    }catch(e){console.warn('No se pudo liberar la sesión remota:',e);}
+    // Cerrar primero la sesión local: la salida del usuario no depende
+    // de que la llamada de liberación remota responda.
+    try{await db.auth.signOut({scope:'local'});}catch(e){console.warn('No se pudo cerrar la sesión local:',e);}
+  }finally{
+    window.location.replace(window.location.pathname);
+  }
+};
 let bootInProgress=false;
 let nouraAccess={access_type:'guest',status:'active',full_access:false,guest_questions_remaining:3,guest_flashcards_remaining:3};
 function hasNouraPaidAccess(){
