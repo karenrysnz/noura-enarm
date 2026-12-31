@@ -3840,8 +3840,28 @@ $('bankExportButton').addEventListener('click',async()=>{
    if(value!==''&&value!==null&&value!==undefined){cell.v=value;cell.t=typeof value==='number'?'n':typeof value==='boolean'?'b':'s';}
   }
   ws['!ref']=XLSX.utils.encode_range({s:{r:0,c:0},e:{r:Math.max(existingRange.e.r,lastOutputRow-1),c:lastCol-1}});
-  XLSX.writeFile(wb,`NOURA_ENARM_Banco_Actual_${new Date().toISOString().slice(0,10)}.xlsx`,{bookType:'xlsx'});
-  toast(`Exportación lista: ${rows.length} casos y ${items.length} preguntas.`);
+  // SheetJS Community no conserva las validaciones de datos (listas desplegables)
+  // al serializar. Reinsertamos el bloque XML original de la plantilla en la hoja
+  // exportada, sin tocar los valores ni las tablas de Supabase.
+  if(!window.JSZip)throw new Error('No se pudo cargar el componente para conservar las listas desplegables. Recarga la página.');
+  const generatedBytes=XLSX.write(wb,{bookType:'xlsx',type:'array'});
+  const templateZip=await JSZip.loadAsync(raw);
+  const generatedZip=await JSZip.loadAsync(generatedBytes);
+  const templateSheetXml=await templateZip.file('xl/worksheets/sheet1.xml').async('string');
+  let generatedSheetXml=await generatedZip.file('xl/worksheets/sheet1.xml').async('string');
+  const validationMatch=templateSheetXml.match(/<dataValidations\b[\s\S]*?<\/dataValidations>/);
+  if(!validationMatch)throw new Error('No se encontraron las listas desplegables en la plantilla original.');
+  if(/<dataValidations\b/.test(generatedSheetXml))generatedSheetXml=generatedSheetXml.replace(/<dataValidations\b[\s\S]*?<\/dataValidations>/,validationMatch[0]);
+  else generatedSheetXml=generatedSheetXml.replace('</worksheet>',validationMatch[0]+'</worksheet>');
+  generatedZip.file('xl/worksheets/sheet1.xml',generatedSheetXml);
+  const outputBlob=await generatedZip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  const outputUrl=URL.createObjectURL(outputBlob);
+  const outputLink=document.createElement('a');
+  outputLink.href=outputUrl;
+  outputLink.download=`NOURA_ENARM_Banco_Actual_${new Date().toISOString().slice(0,10)}.xlsx`;
+  document.body.appendChild(outputLink);outputLink.click();outputLink.remove();
+  setTimeout(()=>URL.revokeObjectURL(outputUrl),1500);
+  toast(`Exportación lista: ${rows.length} casos y ${items.length} preguntas. Se conservaron las listas desplegables de la plantilla.`);
  }catch(err){console.error('Error al exportar banco NOURA:',err);toast('No se pudo exportar: '+(err.message||'Error inesperado'));}
  finally{btn.disabled=false;btn.textContent=oldLabel;}
 });
